@@ -10,9 +10,17 @@ type Callbacks struct {
 	OnLockVault   func()
 	OnUnlockVault func()
 	OnQuit        func()
+	IsLocked      func() bool
 }
 
 var callbacks *Callbacks
+
+var (
+	mShow   *systray.MenuItem
+	mLock   *systray.MenuItem
+	mUnlock *systray.MenuItem
+	mQuit   *systray.MenuItem
+)
 
 // Init sets up the system tray using RunWithExternalLoop.
 // Call Start() after the application is ready, and End() on shutdown.
@@ -25,12 +33,15 @@ func onReady() {
 	systray.SetIcon(iconData)
 	systray.SetTooltip("bw-lite - Bitwarden SSH Agent")
 
-	mShow := systray.AddMenuItem("显示窗口", "显示 bw-lite 主窗口")
+	mShow = systray.AddMenuItem("显示窗口", "显示 bw-lite 主窗口")
 	systray.AddSeparator()
-	mLock := systray.AddMenuItem("锁定密码库", "清空私钥")
-	mUnlock := systray.AddMenuItem("解锁密码库", "重新加载私钥")
+	mLock = systray.AddMenuItem("锁定密码库", "清空私钥")
+	mUnlock = systray.AddMenuItem("解锁密码库", "重新加载私钥")
 	systray.AddSeparator()
-	mQuit := systray.AddMenuItem("退出", "退出 bw-lite")
+	mQuit = systray.AddMenuItem("退出", "退出 bw-lite")
+
+	// 初始化菜单状态
+	UpdateMenuState()
 
 	go func() {
 		for {
@@ -58,6 +69,21 @@ func onReady() {
 
 func onExit() {
 	// cleanup
+}
+
+// UpdateMenuState updates tray menu items visibility based on lock state
+func UpdateMenuState() {
+	if callbacks == nil || callbacks.IsLocked == nil {
+		return
+	}
+	locked := callbacks.IsLocked()
+	if locked {
+		mLock.Hide()
+		mUnlock.Show()
+	} else {
+		mLock.Show()
+		mUnlock.Hide()
+	}
 }
 
 // Quit exits the system tray loop

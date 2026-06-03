@@ -59,6 +59,9 @@ func (a *App) startup(ctx context.Context) {
                 OnQuit: func() {
                         a.QuitApp()
                 },
+                IsLocked: func() bool {
+                        return a.locked
+                },
         })
         // 启动托盘消息循环
         a.trayStart()
@@ -84,6 +87,8 @@ type LoginResponse struct {
 type KeyInfo struct {
         Name        string `json:"name"`
         Fingerprint string `json:"fingerprint"`
+        PublicKey   string `json:"publicKey"`
+        PrivateKey  string `json:"privateKey"`
         Favorite    bool   `json:"favorite"`
 }
 
@@ -198,6 +203,7 @@ func (a *App) LockVault() *AppState {
                 a.agent.Lock(nil)
                 a.locked = true
         }
+        systray.UpdateMenuState()
         return a.GetState()
 }
 
@@ -210,6 +216,7 @@ func (a *App) UnlockVault() *AppState {
                         a.locked = false
                 }
         }
+        systray.UpdateMenuState()
         return a.GetState()
 }
 
@@ -250,6 +257,8 @@ func (a *App) GetState() *AppState {
                         state.Keys[i] = KeyInfo{
                                 Name:        k.Name,
                                 Fingerprint: k.Fingerprint,
+                                PublicKey:   k.PublicKeyStr,
+                                PrivateKey:  k.PrivateKeyStr,
                                 Favorite:    k.Favorite,
                         }
                 }

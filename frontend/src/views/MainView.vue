@@ -21,6 +21,8 @@ const emit = defineEmits<{
 
 const localError = ref('')
 const unlocking = ref(false)
+const copiedField = ref('')  // 'pubkey-<fp>' | 'privkey-<fp>' | 'fingerprint-<fp>'
+const copiedTimer = ref<any>(null)
 
 const statusText = computed(() => {
   if (!props.state?.loggedIn) return '未登录'
@@ -100,11 +102,26 @@ async function quit() {
 function copySocketPath() {
   if (props.state?.socketPath) {
     navigator.clipboard.writeText(`export SSH_AUTH_SOCK=${props.state.socketPath}`)
+    flashCopy('socket')
   }
 }
 
-function copyFingerprint(fp: string) {
-  navigator.clipboard.writeText(fp)
+function copyToClipboard(text: string, fieldId: string) {
+  if (!text) return
+  navigator.clipboard.writeText(text)
+  flashCopy(fieldId)
+}
+
+function flashCopy(fieldId: string) {
+  copiedField.value = fieldId
+  if (copiedTimer.value) clearTimeout(copiedTimer.value)
+  copiedTimer.value = setTimeout(() => {
+    copiedField.value = ''
+  }, 1500)
+}
+
+function isCopied(fieldId: string): boolean {
+  return copiedField.value === fieldId
 }
 
 const displayError = computed(() => props.error || localError.value)
@@ -146,7 +163,10 @@ const displayError = computed(() => props.error || localError.value)
       <div class="info-card" v-if="state?.socketPath">
         <div class="info-row">
           <span class="info-label">Socket 路径</span>
-          <button class="copy-btn" @click="copySocketPath" title="复制 export 命令">📋</button>
+          <button class="copy-btn" @click="copySocketPath" title="复制 export 命令">
+            <span v-if="isCopied('socket')" class="copy-check">✓</span>
+            <span v-else>📋</span>
+          </button>
         </div>
         <code class="info-value">{{ state.socketPath }}</code>
       </div>
@@ -158,15 +178,51 @@ const displayError = computed(() => props.error || localError.value)
           <div
             v-for="key in state.keys"
             :key="key.fingerprint"
-            class="key-item"
-            @click="copyFingerprint(key.fingerprint)"
-            title="点击复制指纹"
+            class="key-card"
           >
-            <div class="key-item-left">
-              <span class="key-favorite" v-if="key.favorite">⭐</span>
-              <span class="key-name">{{ key.name }}</span>
+            <!-- 密钥头部：名称 + 收藏 -->
+            <div class="key-header">
+              <div class="key-name-row">
+                <span class="key-favorite" v-if="key.favorite">⭐</span>
+                <span class="key-name">{{ key.name }}</span>
+              </div>
             </div>
-            <span class="key-fp">{{ key.fingerprint.substring(0, 20) }}...</span>
+
+            <!-- 指纹 -->
+            <div class="key-field">
+              <div class="key-field-row">
+                <span class="key-field-label">指纹</span>
+                <button class="copy-btn-sm" @click="copyToClipboard(key.fingerprint, `fp-${key.fingerprint}`)" title="复制指纹">
+                  <span v-if="isCopied(`fp-${key.fingerprint}`)" class="copy-check">✓</span>
+                  <span v-else>复制</span>
+                </button>
+              </div>
+              <code class="key-field-value fingerprint">{{ key.fingerprint }}</code>
+            </div>
+
+            <!-- 公钥 -->
+            <div class="key-field" v-if="key.publicKey">
+              <div class="key-field-row">
+                <span class="key-field-label">公钥</span>
+                <button class="copy-btn-sm" @click="copyToClipboard(key.publicKey, `pub-${key.fingerprint}`)" title="复制公钥">
+                  <span v-if="isCopied(`pub-${key.fingerprint}`)" class="copy-check">✓</span>
+                  <span v-else>复制</span>
+                </button>
+              </div>
+              <code class="key-field-value public-key">{{ key.publicKey.length > 80 ? key.publicKey.substring(0, 80) + '...' : key.publicKey }}</code>
+            </div>
+
+            <!-- 私钥 -->
+            <div class="key-field" v-if="key.privateKey">
+              <div class="key-field-row">
+                <span class="key-field-label">私钥</span>
+                <button class="copy-btn-sm" @click="copyToClipboard(key.privateKey, `priv-${key.fingerprint}`)" title="复制私钥">
+                  <span v-if="isCopied(`priv-${key.fingerprint}`)" class="copy-check">✓</span>
+                  <span v-else>复制</span>
+                </button>
+              </div>
+              <code class="key-field-value private-key">••••••••••••••••</code>
+            </div>
           </div>
         </div>
         <div v-else class="keys-empty">
@@ -326,6 +382,12 @@ const displayError = computed(() => props.error || localError.value)
   opacity: 1;
 }
 
+.copy-check {
+  color: var(--success);
+  font-weight: 700;
+  font-size: 13px;
+}
+
 .info-value {
   display: block;
   font-size: 12px;
@@ -354,31 +416,30 @@ const displayError = computed(() => props.error || localError.value)
 .keys-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
-.key-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
+/* 密钥卡片 */
+.key-card {
   background: var(--bg-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--border);
-  cursor: pointer;
+  padding: 10px 12px;
   transition: all 0.15s;
 }
-.key-item:hover {
-  background: var(--bg-surface);
+.key-card:hover {
   border-color: var(--accent);
   box-shadow: 0 1px 3px var(--shadow);
 }
 
-.key-item-left {
+.key-header {
+  margin-bottom: 8px;
+}
+
+.key-name-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
 }
 
 .key-favorite {
@@ -388,18 +449,71 @@ const displayError = computed(() => props.error || localError.value)
 
 .key-name {
   font-size: 13px;
+  font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.key-fp {
+/* 密钥字段 */
+.key-field {
+  margin-top: 6px;
+}
+
+.key-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.key-field-label {
   font-size: 11px;
+  font-weight: 500;
   color: var(--text-dim);
-  font-family: monospace;
-  flex-shrink: 0;
-  margin-left: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.copy-btn-sm {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 1px 6px;
+  color: var(--text-secondary);
+  transition: all 0.15s;
+  line-height: 1.4;
+}
+.copy-btn-sm:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(30, 102, 245, 0.06);
+}
+
+.key-field-value {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
+  word-break: break-all;
+  line-height: 1.4;
+  padding: 2px 0;
+}
+
+.key-field-value.fingerprint {
+  color: var(--accent);
+}
+
+.key-field-value.public-key {
+  color: var(--text-dim);
+}
+
+.key-field-value.private-key {
+  color: var(--text-dim);
+  letter-spacing: 1px;
 }
 
 .keys-empty {
