@@ -19,8 +19,10 @@ tasks:
 
   build:
     desc: 使用 Wails 构建当前平台
+    vars:
+      EXT: '{{if eq OS "windows"}}.exe{{end}}'
     cmds:
-      - wails build -ldflags "-X main.Version={{.VERSION}}" -o {{.ARTIFACT}}
+      - wails build -ldflags "-X main.Version={{.VERSION}}" -o {{.BUILD_DIR}}/{{.ARTIFACT}}{{.EXT}} .
 
   dev:
     desc: 启动 Wails 开发模式
