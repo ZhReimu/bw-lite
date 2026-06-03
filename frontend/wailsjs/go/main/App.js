@@ -22,10 +22,6 @@ export function GetState() {
   return window['go']['main']['App']['GetState']();
 }
 
-export function GetTrayMenu() {
-  return window['go']['main']['App']['GetTrayMenu']();
-}
-
 export function GetVersion() {
   return window['go']['main']['App']['GetVersion']();
 }

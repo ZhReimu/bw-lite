@@ -50,14 +50,14 @@ async function submit() {
           <svg width="40" height="40" viewBox="0 0 64 64" fill="none">
             <!-- 盾牌 -->
             <path d="M32 4L8 16v16c0 14.4 10.24 27.84 24 32 13.76-4.16 24-17.6 24-32V16L32 4z"
-                  fill="#89b4fa" opacity="0.9"/>
+                  fill="#1e66f5" opacity="0.85"/>
             <path d="M32 4L8 16v16c0 14.4 10.24 27.84 24 32 13.76-4.16 24-17.6 24-32V16L32 4z"
                   fill="url(#shield-gradient)" opacity="0.6"/>
             <!-- 钥匙 -->
             <circle cx="28" cy="26" r="7" stroke="white" stroke-width="2.5" fill="none"/>
-            <line x1="28" y1="33" x2="28" y2="48" stroke="white" stroke-width="2.5"/>
-            <line x1="28" y1="40" x2="36" y2="40" stroke="white" stroke-width="2.5"/>
-            <line x1="28" y1="45" x2="34" y2="45" stroke="white" stroke-width="2.5"/>
+            <line x1="28" y1="33" x2="28" y2="48" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="28" y1="40" x2="36" y2="40" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="28" y1="45" x2="34" y2="45" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
             <defs>
               <linearGradient id="shield-gradient" x1="8" y1="4" x2="56" y2="52">
                 <stop offset="0%" stop-color="white" stop-opacity="0.3"/>
@@ -152,6 +152,7 @@ async function submit() {
   height: 100%;
   padding: 24px;
   background: linear-gradient(180deg, var(--bg-primary) 0%, var(--bg-secondary) 100%);
+  box-shadow: inset 0 0 80px rgba(30, 102, 245, 0.03);
 }
 
 .login-card {
@@ -187,8 +188,8 @@ async function submit() {
   gap: 8px;
   padding: 10px 12px;
   margin-bottom: 16px;
-  background: rgba(243, 139, 168, 0.1);
-  border: 1px solid rgba(243, 139, 168, 0.2);
+  background: rgba(210, 15, 57, 0.07);
+  border: 1px solid rgba(210, 15, 57, 0.18);
   border-radius: 6px;
   color: var(--danger);
   font-size: 13px;
@@ -244,7 +245,7 @@ async function submit() {
   display: inline-block;
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(0,0,0,0.2);
+  border: 2px solid rgba(255,255,255,0.3);
   border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;

@@ -232,6 +232,7 @@ const displayError = computed(() => props.error || localError.value)
   background: var(--bg-secondary);
   border-radius: 8px;
   border: 1px solid var(--border);
+  box-shadow: 0 1px 2px var(--shadow);
 }
 
 .status-left {
@@ -255,8 +256,8 @@ const displayError = computed(() => props.error || localError.value)
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  background: rgba(243, 139, 168, 0.1);
-  border: 1px solid rgba(243, 139, 168, 0.2);
+  background: rgba(210, 15, 57, 0.07);
+  border: 1px solid rgba(210, 15, 57, 0.18);
   border-radius: 6px;
   color: var(--danger);
   font-size: 13px;
@@ -296,6 +297,7 @@ const displayError = computed(() => props.error || localError.value)
   background: var(--bg-secondary);
   border-radius: 8px;
   border: 1px solid var(--border);
+  box-shadow: 0 1px 2px var(--shadow);
 }
 
 .info-row {
@@ -330,6 +332,7 @@ const displayError = computed(() => props.error || localError.value)
   color: var(--accent);
   font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
   word-break: break-all;
+  user-select: all;
 }
 
 /* 密钥列表 */
@@ -363,10 +366,12 @@ const displayError = computed(() => props.error || localError.value)
   border-radius: 6px;
   border: 1px solid var(--border);
   cursor: pointer;
-  transition: background 0.15s;
+  transition: all 0.15s;
 }
 .key-item:hover {
   background: var(--bg-surface);
+  border-color: var(--accent);
+  box-shadow: 0 1px 3px var(--shadow);
 }
 
 .key-item-left {
@@ -449,7 +454,7 @@ const displayError = computed(() => props.error || localError.value)
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(0,0,0,0.2);
+  border: 2px solid rgba(255,255,255,0.3);
   border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;

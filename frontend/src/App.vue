@@ -124,19 +124,19 @@ function handleError(msg: string) {
 
 <style>
 :root {
-  --bg-primary: #1e1e2e;
-  --bg-secondary: #181825;
-  --bg-surface: #313244;
-  --text-primary: #cdd6f4;
-  --text-secondary: #a6adc8;
-  --text-dim: #6c7086;
-  --accent: #89b4fa;
-  --accent-hover: #74c7ec;
-  --success: #a6e3a1;
-  --warning: #f9e2af;
-  --danger: #f38ba8;
-  --border: #45475a;
-  --shadow: rgba(0, 0, 0, 0.3);
+  --bg-primary: #eff1f5;
+  --bg-secondary: #e6e9ef;
+  --bg-surface: #ccd0da;
+  --text-primary: #4c4f69;
+  --text-secondary: #6c6f85;
+  --text-dim: #9ca0b0;
+  --accent: #1e66f5;
+  --accent-hover: #2a6ef5;
+  --success: #40a02b;
+  --warning: #df8e1d;
+  --danger: #d20f39;
+  --border: #bcc0cc;
+  --shadow: rgba(0, 0, 0, 0.08);
 }
 
 * {
@@ -176,6 +176,12 @@ html, body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-dim);
+}
+
+/* 选中高亮 */
+::selection {
+  background: rgba(30, 102, 245, 0.2);
+  color: var(--text-primary);
 }
 
 /* 加载动画 */
@@ -220,7 +226,7 @@ html, body {
 
 .btn-primary {
   background: var(--accent);
-  color: var(--bg-primary);
+  color: #ffffff;
 }
 .btn-primary:hover {
   background: var(--accent-hover);
@@ -232,10 +238,10 @@ html, body {
 
 .btn-danger {
   background: var(--danger);
-  color: var(--bg-primary);
+  color: #ffffff;
 }
 .btn-danger:hover {
-  background: #eba0ac;
+  background: #e63e5c;
 }
 
 .btn-ghost {
@@ -246,6 +252,7 @@ html, body {
 .btn-ghost:hover {
   background: var(--bg-surface);
   color: var(--text-primary);
+  border-color: var(--text-dim);
 }
 
 .btn-sm {
@@ -292,15 +299,15 @@ html, body {
   font-weight: 600;
 }
 .badge-success {
-  background: rgba(166, 227, 161, 0.15);
+  background: rgba(64, 160, 43, 0.12);
   color: var(--success);
 }
 .badge-warning {
-  background: rgba(249, 226, 175, 0.15);
+  background: rgba(223, 142, 29, 0.12);
   color: var(--warning);
 }
 .badge-danger {
-  background: rgba(243, 139, 168, 0.15);
+  background: rgba(210, 15, 57, 0.10);
   color: var(--danger);
 }
 </style>

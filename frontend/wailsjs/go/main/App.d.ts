@@ -13,8 +13,6 @@ export function GetSavedSession():Promise<main.LoginRequest>;
 
 export function GetState():Promise<main.AppState>;
 
-export function GetTrayMenu():Promise<menu.Menu>;
-
 export function GetVersion():Promise<string>;
 
 export function HideWindow():Promise<void>;
