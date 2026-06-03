@@ -22,7 +22,7 @@ tasks:
     vars:
       EXT: '{{if eq OS "windows"}}.exe{{end}}'
     cmds:
-      - wails build -ldflags "-X main.Version={{.VERSION}}" -o {{.BUILD_DIR}}/{{.ARTIFACT}}{{.EXT}} .
+      - wails build -ldflags "-X main.Version={{.VERSION}}" -o {{.ARTIFACT}}{{.EXT}} .
 
   dev:
     desc: 启动 Wails 开发模式
