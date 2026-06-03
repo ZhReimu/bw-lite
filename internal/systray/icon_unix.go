@@ -1,10 +1,8 @@
-//go:build linux || darwin
+//go:build !windows
 
 package systray
 
-import (
-	_ "embed"
-)
+import _ "embed"
 
 //go:embed icon.png
-var iconData []byte
+var iconBytes []byte

@@ -1,13 +1,13 @@
 <script lang="ts" setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   GetState,
   LockVault,
   UnlockVault,
   SetRemember,
-  Logout,
-  QuitApp,
+  RespondSignRequest,
 } from '../../wailsjs/go/main/App'
+import { EventsOn, EventsOff } from '../../wailsjs/runtime/runtime'
 
 const props = defineProps<{
   state: any
@@ -21,8 +21,11 @@ const emit = defineEmits<{
 
 const localError = ref('')
 const unlocking = ref(false)
-const copiedField = ref('')  // 'pubkey-<fp>' | 'privkey-<fp>' | 'fingerprint-<fp>'
-const copiedTimer = ref<any>(null)
+const unlockPassword = ref('')
+
+// 签名确认对话框
+const signDialogVisible = ref(false)
+const signRequest = ref<any>(null)
 
 const statusText = computed(() => {
   if (!props.state?.loggedIn) return '未登录'
@@ -33,11 +36,6 @@ const statusText = computed(() => {
 const statusBadge = computed(() => {
   if (props.state?.locked) return 'badge-warning'
   return 'badge-success'
-})
-
-const statusIcon = computed(() => {
-  if (props.state?.locked) return '🔒'
-  return '🟢'
 })
 
 async function refresh() {
@@ -60,11 +58,13 @@ async function lock() {
 }
 
 async function unlock() {
+  if (!unlockPassword.value) return
   unlocking.value = true
   try {
-    const s = await UnlockVault()
+    const s = await UnlockVault({ password: unlockPassword.value })
     emit('update:state', s)
     localError.value = ''
+    unlockPassword.value = ''
   } catch (e: any) {
     localError.value = e.message
   } finally {
@@ -81,48 +81,84 @@ async function toggleRemember() {
   }
 }
 
-async function handleLogout() {
-  try {
-    const s = await Logout()
-    emit('update:state', s)
-    localError.value = ''
-  } catch (e: any) {
-    localError.value = e.message
-  }
-}
-
-async function quit() {
-  try {
-    await QuitApp()
-  } catch (e: any) {
-    localError.value = e.message
-  }
+function copyToClipboard(text: string, label: string) {
+  navigator.clipboard.writeText(text).then(() => {
+    // brief visual feedback could be added here
+  })
 }
 
 function copySocketPath() {
   if (props.state?.socketPath) {
-    navigator.clipboard.writeText(`export SSH_AUTH_SOCK=${props.state.socketPath}`)
-    flashCopy('socket')
+    copyToClipboard(`export SSH_AUTH_SOCK=${props.state.socketPath}`, 'Socket')
   }
 }
 
-function copyToClipboard(text: string, fieldId: string) {
-  if (!text) return
-  navigator.clipboard.writeText(text)
-  flashCopy(fieldId)
+// 签名确认对话框
+async function approveSign() {
+  try {
+    await RespondSignRequest(true)
+  } catch (e: any) {
+    console.error('RespondSignRequest error', e)
+  }
+  signDialogVisible.value = false
+  signRequest.value = null
 }
 
-function flashCopy(fieldId: string) {
-  copiedField.value = fieldId
-  if (copiedTimer.value) clearTimeout(copiedTimer.value)
-  copiedTimer.value = setTimeout(() => {
-    copiedField.value = ''
-  }, 1500)
+async function denySign() {
+  try {
+    await RespondSignRequest(false)
+  } catch (e: any) {
+    console.error('RespondSignRequest error', e)
+  }
+  signDialogVisible.value = false
+  signRequest.value = null
 }
 
-function isCopied(fieldId: string): boolean {
-  return copiedField.value === fieldId
+// 事件监听
+function onSignRequest(data: string) {
+  try {
+    signRequest.value = JSON.parse(data)
+    signDialogVisible.value = true
+  } catch (e) {
+    console.error('Parse sign request error', e)
+  }
 }
+
+function onSignRequestDone() {
+  signDialogVisible.value = false
+  signRequest.value = null
+}
+
+function onStateChange(state: any) {
+  emit('update:state', state)
+}
+
+function onRequestUnlock() {
+  // 焦点跳转到密码输入框
+  setTimeout(() => {
+    document.getElementById('unlock-password')?.focus()
+  }, 200)
+}
+
+function onUnlockError(msg: string) {
+  localError.value = msg
+}
+
+onMounted(() => {
+  EventsOn('sign-request', onSignRequest)
+  EventsOn('sign-request-done', onSignRequestDone)
+  EventsOn('state-changed', onStateChange)
+  EventsOn('request-unlock', onRequestUnlock)
+  EventsOn('unlock-error', onUnlockError)
+})
+
+onUnmounted(() => {
+  EventsOff('sign-request')
+  EventsOff('sign-request-done')
+  EventsOff('state-changed')
+  EventsOff('request-unlock')
+  EventsOff('unlock-error')
+})
 
 const displayError = computed(() => props.error || localError.value)
 </script>
@@ -132,7 +168,16 @@ const displayError = computed(() => props.error || localError.value)
     <!-- 顶部状态栏 -->
     <div class="status-bar">
       <div class="status-left">
-        <span class="status-icon">{{ statusIcon }}</span>
+        <!-- Lock icon -->
+        <svg v-if="state?.locked" class="status-svg-icon warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+        <!-- Check circle icon -->
+        <svg v-else class="status-svg-icon success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+          <polyline points="22 4 12 14.01 9 11.01"/>
+        </svg>
         <span class="badge" :class="statusBadge">{{ statusText }}</span>
       </div>
       <div class="status-right">
@@ -142,19 +187,40 @@ const displayError = computed(() => props.error || localError.value)
 
     <!-- 错误提示 -->
     <div v-if="displayError" class="error-alert">
-      <span>⚠</span>
+      <svg class="alert-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="12"/>
+        <line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
       <span>{{ displayError }}</span>
     </div>
 
-    <!-- 锁定状态 -->
+    <!-- 锁定状态：需要输入主密码解锁 -->
     <div v-if="state?.locked" class="locked-section">
-      <div class="locked-icon">🔐</div>
+      <svg class="locked-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
       <h2 class="locked-title">密码库已锁定</h2>
-      <p class="locked-desc">私钥已清空，公钥保留。解锁后将重新加载私钥。</p>
-      <button class="btn btn-primary" @click="unlock" :disabled="unlocking">
-        <span v-if="unlocking" class="btn-spinner"></span>
-        {{ unlocking ? '解锁中...' : '🔓 解锁密码库' }}
-      </button>
+      <p class="locked-desc">输入主密码以解锁密码库并重新加载私钥。</p>
+
+      <form class="unlock-form" @submit.prevent="unlock">
+        <div class="form-group">
+          <input
+            id="unlock-password"
+            v-model="unlockPassword"
+            class="input"
+            type="password"
+            placeholder="输入主密码"
+            required
+            autocomplete="current-password"
+          />
+        </div>
+        <button type="submit" class="btn btn-primary unlock-btn" :disabled="unlocking || !unlockPassword">
+          <span v-if="unlocking" class="btn-spinner"></span>
+          {{ unlocking ? '解锁中...' : '解锁密码库' }}
+        </button>
+      </form>
     </div>
 
     <!-- 正常运行 -->
@@ -164,8 +230,10 @@ const displayError = computed(() => props.error || localError.value)
         <div class="info-row">
           <span class="info-label">Socket 路径</span>
           <button class="copy-btn" @click="copySocketPath" title="复制 export 命令">
-            <span v-if="isCopied('socket')" class="copy-check">✓</span>
-            <span v-else>📋</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="copy-svg-icon">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
           </button>
         </div>
         <code class="info-value">{{ state.socketPath }}</code>
@@ -178,50 +246,41 @@ const displayError = computed(() => props.error || localError.value)
           <div
             v-for="key in state.keys"
             :key="key.fingerprint"
-            class="key-card"
+            class="key-item"
           >
-            <!-- 密钥头部：名称 + 收藏 -->
-            <div class="key-header">
-              <div class="key-name-row">
-                <span class="key-favorite" v-if="key.favorite">⭐</span>
+            <div class="key-item-main">
+              <div class="key-item-left">
+                <!-- Star icon -->
+                <svg v-if="key.favorite" class="favorite-svg-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                </svg>
                 <span class="key-name">{{ key.name }}</span>
               </div>
+              <span class="key-fp">{{ key.fingerprint.substring(0, 20) }}...</span>
             </div>
-
-            <!-- 指纹 -->
-            <div class="key-field">
-              <div class="key-field-row">
-                <span class="key-field-label">指纹</span>
-                <button class="copy-btn-sm" @click="copyToClipboard(key.fingerprint, `fp-${key.fingerprint}`)" title="复制指纹">
-                  <span v-if="isCopied(`fp-${key.fingerprint}`)" class="copy-check">✓</span>
-                  <span v-else>复制</span>
-                </button>
-              </div>
-              <code class="key-field-value fingerprint">{{ key.fingerprint }}</code>
-            </div>
-
-            <!-- 公钥 -->
-            <div class="key-field" v-if="key.publicKey">
-              <div class="key-field-row">
-                <span class="key-field-label">公钥</span>
-                <button class="copy-btn-sm" @click="copyToClipboard(key.publicKey, `pub-${key.fingerprint}`)" title="复制公钥">
-                  <span v-if="isCopied(`pub-${key.fingerprint}`)" class="copy-check">✓</span>
-                  <span v-else>复制</span>
-                </button>
-              </div>
-              <code class="key-field-value public-key">{{ key.publicKey.length > 80 ? key.publicKey.substring(0, 80) + '...' : key.publicKey }}</code>
-            </div>
-
-            <!-- 私钥 -->
-            <div class="key-field" v-if="key.privateKey">
-              <div class="key-field-row">
-                <span class="key-field-label">私钥</span>
-                <button class="copy-btn-sm" @click="copyToClipboard(key.privateKey, `priv-${key.fingerprint}`)" title="复制私钥">
-                  <span v-if="isCopied(`priv-${key.fingerprint}`)" class="copy-check">✓</span>
-                  <span v-else>复制</span>
-                </button>
-              </div>
-              <code class="key-field-value private-key">••••••••••••••••</code>
+            <div class="key-item-actions">
+              <!-- 复制公钥 -->
+              <button class="action-icon-btn" @click="copyToClipboard(key.publicKey, '公钥')" title="复制公钥">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="action-svg-icon">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="16" y1="13" x2="8" y2="13"/>
+                  <line x1="16" y1="17" x2="8" y2="17"/>
+                </svg>
+              </button>
+              <!-- 复制指纹 -->
+              <button class="action-icon-btn" @click="copyToClipboard(key.fingerprint, '指纹')" title="复制指纹">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="action-svg-icon">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+              </button>
+              <!-- 复制私钥 -->
+              <button class="action-icon-btn" @click="copyToClipboard(key.privateKey, '私钥')" title="复制私钥">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="action-svg-icon">
+                  <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+                </svg>
+              </button>
             </div>
           </div>
         </div>
@@ -229,44 +288,56 @@ const displayError = computed(() => props.error || localError.value)
           没有加载到 SSH Key
         </div>
       </div>
+
+      <!-- 锁定按钮 -->
+      <div class="lock-actions">
+        <button class="btn btn-ghost lock-btn" @click="lock">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-svg-icon">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          锁定密码库
+        </button>
+      </div>
     </template>
 
-    <!-- 操作区 -->
-    <div class="actions">
-      <!-- 锁定/解锁 -->
-      <button v-if="!state?.locked" class="btn btn-ghost action-btn" @click="lock">
-        🔒 锁定密码库
-      </button>
-      <button v-else class="btn btn-primary action-btn" @click="unlock" :disabled="unlocking">
-        🔓 解锁密码库
-      </button>
+    <!-- 签名确认对话框 -->
+    <Teleport to="body">
+      <div v-if="signDialogVisible" class="dialog-overlay" @click.self="denySign">
+        <div class="dialog-card">
+          <div class="dialog-header">
+            <svg class="dialog-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+            <h3 class="dialog-title">签名请求</h3>
+          </div>
 
-      <!-- 记住授权 -->
-      <div class="remember-row">
-        <label class="remember-label">
-          <input
-            type="checkbox"
-            :checked="state?.remember"
-            @change="toggleRemember"
-            class="remember-checkbox"
-          />
-          <span>记住授权（允许过一次后自动签名）</span>
-        </label>
-      </div>
+          <div class="dialog-body" v-if="signRequest">
+            <div class="dialog-info-row">
+              <span class="dialog-label">密钥名称</span>
+              <span class="dialog-value">{{ signRequest.keyName }}</span>
+            </div>
+            <div class="dialog-info-row">
+              <span class="dialog-label">指纹</span>
+              <span class="dialog-value monospace">{{ signRequest.fingerprint }}</span>
+            </div>
+            <div class="dialog-info-row" v-if="signRequest.namespace">
+              <span class="dialog-label">用途</span>
+              <span class="dialog-value">{{ signRequest.namespace }}</span>
+            </div>
+            <div class="dialog-info-row">
+              <span class="dialog-label">类型</span>
+              <span class="dialog-value">{{ signRequest.sigType }}</span>
+            </div>
+          </div>
 
-      <!-- 其他操作 -->
-      <div class="action-row">
-        <button class="btn btn-ghost btn-sm" @click="handleLogout">
-          登出
-        </button>
-        <button class="btn btn-ghost btn-sm" @click="refresh">
-          刷新
-        </button>
-        <button class="btn btn-danger btn-sm" @click="quit">
-          退出
-        </button>
+          <div class="dialog-actions">
+            <button class="btn btn-danger dialog-btn" @click="denySign">拒绝</button>
+            <button class="btn btn-primary dialog-btn" @click="approveSign">允许</button>
+          </div>
+        </div>
       </div>
-    </div>
+    </Teleport>
   </div>
 </template>
 
@@ -288,7 +359,6 @@ const displayError = computed(() => props.error || localError.value)
   background: var(--bg-secondary);
   border-radius: 8px;
   border: 1px solid var(--border);
-  box-shadow: 0 1px 2px var(--shadow);
 }
 
 .status-left {
@@ -297,8 +367,16 @@ const displayError = computed(() => props.error || localError.value)
   gap: 8px;
 }
 
-.status-icon {
-  font-size: 16px;
+.status-svg-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.status-svg-icon.success {
+  color: var(--success);
+}
+.status-svg-icon.warning {
+  color: var(--warning);
 }
 
 .key-count {
@@ -312,12 +390,19 @@ const displayError = computed(() => props.error || localError.value)
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  background: rgba(210, 15, 57, 0.07);
-  border: 1px solid rgba(210, 15, 57, 0.18);
+  background: rgba(243, 139, 168, 0.1);
+  border: 1px solid rgba(243, 139, 168, 0.2);
   border-radius: 6px;
   color: var(--danger);
   font-size: 13px;
   line-height: 1.4;
+}
+
+.alert-svg-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 
 /* 锁定区域 */
@@ -326,12 +411,14 @@ const displayError = computed(() => props.error || localError.value)
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
-  gap: 12px;
+  padding: 32px 24px 24px;
+  gap: 10px;
 }
 
-.locked-icon {
-  font-size: 48px;
+.locked-svg-icon {
+  width: 48px;
+  height: 48px;
+  color: var(--warning);
 }
 
 .locked-title {
@@ -347,13 +434,27 @@ const displayError = computed(() => props.error || localError.value)
   max-width: 280px;
 }
 
+.unlock-form {
+  width: 100%;
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.unlock-btn {
+  width: 100%;
+  height: 38px;
+  font-weight: 600;
+}
+
 /* 信息卡片 */
 .info-card {
   padding: 10px 14px;
   background: var(--bg-secondary);
   border-radius: 8px;
   border: 1px solid var(--border);
-  box-shadow: 0 1px 2px var(--shadow);
 }
 
 .info-row {
@@ -373,19 +474,20 @@ const displayError = computed(() => props.error || localError.value)
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 14px;
   padding: 2px;
-  opacity: 0.6;
+  opacity: 0.5;
   transition: opacity 0.2s;
+  display: flex;
+  align-items: center;
 }
 .copy-btn:hover {
   opacity: 1;
 }
 
-.copy-check {
-  color: var(--success);
-  font-weight: 700;
-  font-size: 13px;
+.copy-svg-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
 }
 
 .info-value {
@@ -394,7 +496,6 @@ const displayError = computed(() => props.error || localError.value)
   color: var(--accent);
   font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
   word-break: break-all;
-  user-select: all;
 }
 
 /* 密钥列表 */
@@ -416,104 +517,83 @@ const displayError = computed(() => props.error || localError.value)
 .keys-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-/* 密钥卡片 */
-.key-card {
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  padding: 10px 12px;
-  transition: all 0.15s;
-}
-.key-card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 1px 3px var(--shadow);
-}
-
-.key-header {
-  margin-bottom: 8px;
-}
-
-.key-name-row {
-  display: flex;
-  align-items: center;
   gap: 6px;
 }
 
-.key-favorite {
-  font-size: 12px;
+.key-item {
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  transition: background 0.15s;
+}
+
+.key-item-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.key-item-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.favorite-svg-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--warning);
   flex-shrink: 0;
 }
 
 .key-name {
   font-size: 13px;
-  font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 密钥字段 */
-.key-field {
-  margin-top: 6px;
-}
-
-.key-field-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 2px;
-}
-
-.key-field-label {
+.key-fp {
   font-size: 11px;
-  font-weight: 500;
   color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
+  font-family: monospace;
+  flex-shrink: 0;
+  margin-left: 8px;
 }
 
-.copy-btn-sm {
+.key-item-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+  justify-content: flex-end;
+}
+
+.action-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 11px;
-  padding: 1px 6px;
-  color: var(--text-secondary);
+  padding: 3px 5px;
   transition: all 0.15s;
-  line-height: 1.4;
 }
-.copy-btn-sm:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: rgba(30, 102, 245, 0.06);
+.action-icon-btn:hover {
+  background: var(--bg-surface);
+  border-color: var(--border);
 }
 
-.key-field-value {
-  display: block;
-  font-size: 11px;
-  color: var(--text-secondary);
-  font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
-  word-break: break-all;
-  line-height: 1.4;
-  padding: 2px 0;
-}
-
-.key-field-value.fingerprint {
-  color: var(--accent);
-}
-
-.key-field-value.public-key {
+.action-svg-icon {
+  width: 14px;
+  height: 14px;
   color: var(--text-dim);
 }
-
-.key-field-value.private-key {
-  color: var(--text-dim);
-  letter-spacing: 1px;
+.action-icon-btn:hover .action-svg-icon {
+  color: var(--accent);
 }
 
 .keys-empty {
@@ -523,52 +603,110 @@ const displayError = computed(() => props.error || localError.value)
   font-size: 13px;
 }
 
-/* 操作区 */
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+/* 锁定按钮区 */
+.lock-actions {
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
 
-.action-btn {
+.lock-btn {
   width: 100%;
   height: 36px;
 }
 
-.remember-row {
-  display: flex;
-  align-items: center;
+.btn-svg-icon {
+  width: 16px;
+  height: 16px;
 }
 
-.remember-label {
+/* 签名确认对话框 */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(2px);
+}
+
+.dialog-card {
+  width: 90%;
+  max-width: 360px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dialog-svg-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--warning);
+}
+
+.dialog-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  margin-bottom: 20px;
+}
+
+.dialog-info-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dialog-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.dialog-value {
   font-size: 13px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
+  color: var(--text-primary);
 }
 
-.remember-checkbox {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
+.dialog-value.monospace {
+  font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
+  font-size: 11px;
+  word-break: break-all;
 }
 
-.action-row {
+.dialog-actions {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.dialog-btn {
+  min-width: 80px;
+  height: 36px;
 }
 
 .btn-spinner {
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255,255,255,0.3);
+  border: 2px solid rgba(0,0,0,0.2);
   border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;

@@ -50,14 +50,14 @@ async function submit() {
           <svg width="40" height="40" viewBox="0 0 64 64" fill="none">
             <!-- 盾牌 -->
             <path d="M32 4L8 16v16c0 14.4 10.24 27.84 24 32 13.76-4.16 24-17.6 24-32V16L32 4z"
-                  fill="#1e66f5" opacity="0.85"/>
+                  fill="#89b4fa" opacity="0.9"/>
             <path d="M32 4L8 16v16c0 14.4 10.24 27.84 24 32 13.76-4.16 24-17.6 24-32V16L32 4z"
                   fill="url(#shield-gradient)" opacity="0.6"/>
             <!-- 钥匙 -->
             <circle cx="28" cy="26" r="7" stroke="white" stroke-width="2.5" fill="none"/>
-            <line x1="28" y1="33" x2="28" y2="48" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
-            <line x1="28" y1="40" x2="36" y2="40" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
-            <line x1="28" y1="45" x2="34" y2="45" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="28" y1="33" x2="28" y2="48" stroke="white" stroke-width="2.5"/>
+            <line x1="28" y1="40" x2="36" y2="40" stroke="white" stroke-width="2.5"/>
+            <line x1="28" y1="45" x2="34" y2="45" stroke="white" stroke-width="2.5"/>
             <defs>
               <linearGradient id="shield-gradient" x1="8" y1="4" x2="56" y2="52">
                 <stop offset="0%" stop-color="white" stop-opacity="0.3"/>
@@ -72,7 +72,11 @@ async function submit() {
 
       <!-- 错误提示 -->
       <div v-if="error" class="error-alert">
-        <span class="error-icon">⚠</span>
+        <svg class="alert-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="8" x2="12" y2="12"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
         <span>{{ error }}</span>
       </div>
 
@@ -122,7 +126,16 @@ async function submit() {
               @click="showPassword = !showPassword"
               tabindex="-1"
             >
-              {{ showPassword ? '🙈' : '👁' }}
+              <!-- Eye open -->
+              <svg v-if="!showPassword" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="toggle-svg-icon">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <!-- Eye off -->
+              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="toggle-svg-icon">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+                <line x1="1" y1="1" x2="23" y2="23"/>
+              </svg>
             </button>
           </div>
         </div>
@@ -152,7 +165,6 @@ async function submit() {
   height: 100%;
   padding: 24px;
   background: linear-gradient(180deg, var(--bg-primary) 0%, var(--bg-secondary) 100%);
-  box-shadow: inset 0 0 80px rgba(30, 102, 245, 0.03);
 }
 
 .login-card {
@@ -188,16 +200,19 @@ async function submit() {
   gap: 8px;
   padding: 10px 12px;
   margin-bottom: 16px;
-  background: rgba(210, 15, 57, 0.07);
-  border: 1px solid rgba(210, 15, 57, 0.18);
+  background: rgba(243, 139, 168, 0.1);
+  border: 1px solid rgba(243, 139, 168, 0.2);
   border-radius: 6px;
   color: var(--danger);
   font-size: 13px;
   line-height: 1.4;
 }
 
-.error-icon {
+.alert-svg-icon {
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .login-form {
@@ -228,9 +243,19 @@ async function submit() {
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 16px;
   padding: 4px;
   line-height: 1;
+  display: flex;
+  align-items: center;
+}
+
+.toggle-svg-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--text-dim);
+}
+.password-toggle:hover .toggle-svg-icon {
+  color: var(--text-secondary);
 }
 
 .login-btn {
@@ -245,7 +270,7 @@ async function submit() {
   display: inline-block;
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(255,255,255,0.3);
+  border: 2px solid rgba(0,0,0,0.2);
   border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;

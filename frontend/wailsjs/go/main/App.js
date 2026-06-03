@@ -6,10 +6,6 @@ export function ClearSession() {
   return window['go']['main']['App']['ClearSession']();
 }
 
-export function GetAppMenu() {
-  return window['go']['main']['App']['GetAppMenu']();
-}
-
 export function GetPlatform() {
   return window['go']['main']['App']['GetPlatform']();
 }
@@ -50,6 +46,10 @@ export function QuitApp() {
   return window['go']['main']['App']['QuitApp']();
 }
 
+export function RespondSignRequest(arg1) {
+  return window['go']['main']['App']['RespondSignRequest'](arg1);
+}
+
 export function SetRemember(arg1) {
   return window['go']['main']['App']['SetRemember'](arg1);
 }
@@ -66,6 +66,6 @@ export function StartAgent() {
   return window['go']['main']['App']['StartAgent']();
 }
 
-export function UnlockVault() {
-  return window['go']['main']['App']['UnlockVault']();
+export function UnlockVault(arg1) {
+  return window['go']['main']['App']['UnlockVault'](arg1);
 }

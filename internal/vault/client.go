@@ -443,6 +443,18 @@ func (c *Client) decryptSSHKey(cipher Cipher) (*DecryptedSSHKey, error) {
 	}, nil
 }
 
+// ClearSensitiveData 清除内存中的敏感数据（锁定时调用）
+func (c *Client) ClearSensitiveData() {
+	if c.symKey != nil {
+		for i := range c.symKey {
+			c.symKey[i] = 0
+		}
+		c.symKey = nil
+	}
+	c.token = ""
+	logger.Info("已清除 Vault 客户端敏感数据")
+}
+
 // IsLoggedIn 是否已登录
 func (c *Client) IsLoggedIn() bool {
 	return c.token != "" && c.symKey != nil

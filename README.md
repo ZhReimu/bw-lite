@@ -14,8 +14,8 @@
 - 标准 SSH Agent 协议（兼容 OpenSSH）
 - **GUI 签名确认**（Wails 窗口弹窗确认）
 - **记住授权状态**（允许过一次后在锁定前自动允许签名）
-- 锁定/解锁（锁定时清空私钥，保留公钥）
-- **系统托盘**（支持右键锁定/解锁/退出，窗口关闭后保持运行）
+- 锁定/解锁（锁定时安全清除私钥与敏感数据，解锁需重新输入主密码）
+- **系统托盘**（支持右键锁定/解锁/记住授权/登出/刷新/退出，窗口关闭后保持运行）
 - SSHSIG 检测（git commit 签名场景）
 - 支持 PBKDF2 / Argon2id KDF
 - 自动兼容 HKDF-Expand（新版）和 HMAC（旧版）密钥扩展
@@ -70,8 +70,10 @@ task build
 
 窗口关闭后程序继续运行，右键托盘图标可：
 - 显示窗口
-- 锁定密码库
-- 解锁密码库
+- 锁定/解锁密码库（互斥显示，解锁需输入主密码）
+- 记住授权（勾选框，允许后自动签名）
+- 登出当前账号
+- 刷新密钥列表
 - 退出程序
 
 ### 记住授权
@@ -111,6 +113,10 @@ bw-lite/
 │   ├── logger/logger.go             # 日志等级控制（Normal/Debug）
 │   ├── vault/client.go              # Vaultwarden API 客户端（Prelogin/Login/2FA/Sync）
 │   ├── session/session.go           # 登录配置持久化（服务器/邮箱/2FA令牌）
+│   ├── systray/
+│   │   ├── tray.go                 # 系统托盘管理器（TrayManager：锁定/解锁/记住/登出/刷新）
+│   │   ├── icon_unix.go            # 图标嵌入（Linux/macOS）
+│   │   └── icon_windows.go         # 图标嵌入（Windows）
 │   └── sshagent/
 │       ├── agent.go                 # SSH Agent 实现（agent.ExtendedAgent + 签名确认回调）
 │       ├── socket_unix.go           # Unix Socket 监听（Linux/macOS）

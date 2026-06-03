@@ -1,8 +1,8 @@
+//go:build windows
+
 package systray
 
-import (
-	_ "embed"
-)
+import _ "embed"
 
 //go:embed icon.ico
-var iconData []byte
+var iconBytes []byte

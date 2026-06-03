@@ -10,6 +10,7 @@ import {
   StartAgent,
   SetVerbose,
 } from '../wailsjs/go/main/App'
+import { EventsOn, EventsOff } from '../wailsjs/runtime/runtime'
 
 const state = ref<any>(null)
 const loading = ref(true)
@@ -62,8 +63,20 @@ async function toggleVerbose() {
   await SetVerbose(verbose.value)
 }
 
+// 从 tray 或 backend 事件更新状态
+function onStateChanged(newState: any) {
+  state.value = newState
+  // 如果登出，清除 error
+  if (!newState?.loggedIn) {
+    error.value = ''
+  }
+}
+
 onMounted(async () => {
   try {
+    // 监听后端事件（tray 菜单操作）
+    EventsOn('state-changed', onStateChanged)
+
     // 检查是否有保存的登录配置
     const saved = await GetSavedSession()
     if (saved && saved.serverURL && saved.email) {
@@ -124,12 +137,13 @@ function handleError(msg: string) {
 
 <style>
 :root {
+  /* Catppuccin Latte (Light) */
   --bg-primary: #eff1f5;
   --bg-secondary: #e6e9ef;
   --bg-surface: #ccd0da;
   --text-primary: #4c4f69;
-  --text-secondary: #6c6f85;
-  --text-dim: #9ca0b0;
+  --text-secondary: #5c5f77;
+  --text-dim: #8c8fa1;
   --accent: #1e66f5;
   --accent-hover: #2a6ef5;
   --success: #40a02b;
@@ -178,12 +192,6 @@ html, body {
   background: var(--text-dim);
 }
 
-/* 选中高亮 */
-::selection {
-  background: rgba(30, 102, 245, 0.2);
-  color: var(--text-primary);
-}
-
 /* 加载动画 */
 .loading-screen {
   display: flex;
@@ -226,7 +234,7 @@ html, body {
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: #fff;
 }
 .btn-primary:hover {
   background: var(--accent-hover);
@@ -238,10 +246,10 @@ html, body {
 
 .btn-danger {
   background: var(--danger);
-  color: #ffffff;
+  color: #fff;
 }
 .btn-danger:hover {
-  background: #e63e5c;
+  background: #e02a4a;
 }
 
 .btn-ghost {
@@ -252,7 +260,6 @@ html, body {
 .btn-ghost:hover {
   background: var(--bg-surface);
   color: var(--text-primary);
-  border-color: var(--text-dim);
 }
 
 .btn-sm {
@@ -264,7 +271,7 @@ html, body {
 .input {
   width: 100%;
   padding: 8px 12px;
-  background: var(--bg-secondary);
+  background: var(--bg-primary);
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-primary);
@@ -307,7 +314,7 @@ html, body {
   color: var(--warning);
 }
 .badge-danger {
-  background: rgba(210, 15, 57, 0.10);
+  background: rgba(210, 15, 57, 0.12);
   color: var(--danger);
 }
 </style>
