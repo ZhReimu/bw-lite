@@ -6,52 +6,58 @@ import (
 
 // Callbacks holds the callbacks for tray menu items
 type Callbacks struct {
-	OnShowWindow func()
-	OnLockVault  func()
+	OnShowWindow  func()
+	OnLockVault   func()
 	OnUnlockVault func()
-	OnQuit       func()
+	OnQuit        func()
 }
 
-// Run starts the system tray icon and menu.
-// This function blocks and should be called in a goroutine.
-func Run(cb *Callbacks) {
-	systray.Run(func() {
-		systray.SetIcon(iconData)
-		systray.SetTitle("")
-		systray.SetTooltip("bw-lite - Bitwarden SSH Agent")
+var callbacks *Callbacks
 
-		mShow := systray.AddMenuItem("显示窗口", "显示 bw-lite 主窗口")
-		systray.AddSeparator()
-		mLock := systray.AddMenuItem("锁定密码库", "清空私钥")
-		mUnlock := systray.AddMenuItem("解锁密码库", "重新加载私钥")
-		systray.AddSeparator()
-		mQuit := systray.AddMenuItem("退出", "退出 bw-lite")
+// Init sets up the system tray using RunWithExternalLoop.
+// Call Start() after the application is ready, and End() on shutdown.
+func Init(cb *Callbacks) (start func(), end func()) {
+	callbacks = cb
+	return systray.RunWithExternalLoop(onReady, onExit)
+}
 
-		go func() {
-			for {
-				select {
-				case <-mShow.ClickedCh:
-					if cb.OnShowWindow != nil {
-						cb.OnShowWindow()
-					}
-				case <-mLock.ClickedCh:
-					if cb.OnLockVault != nil {
-						cb.OnLockVault()
-					}
-				case <-mUnlock.ClickedCh:
-					if cb.OnUnlockVault != nil {
-						cb.OnUnlockVault()
-					}
-				case <-mQuit.ClickedCh:
-					if cb.OnQuit != nil {
-						cb.OnQuit()
-					}
+func onReady() {
+	systray.SetIcon(iconData)
+	systray.SetTooltip("bw-lite - Bitwarden SSH Agent")
+
+	mShow := systray.AddMenuItem("显示窗口", "显示 bw-lite 主窗口")
+	systray.AddSeparator()
+	mLock := systray.AddMenuItem("锁定密码库", "清空私钥")
+	mUnlock := systray.AddMenuItem("解锁密码库", "重新加载私钥")
+	systray.AddSeparator()
+	mQuit := systray.AddMenuItem("退出", "退出 bw-lite")
+
+	go func() {
+		for {
+			select {
+			case <-mShow.ClickedCh:
+				if callbacks.OnShowWindow != nil {
+					callbacks.OnShowWindow()
+				}
+			case <-mLock.ClickedCh:
+				if callbacks.OnLockVault != nil {
+					callbacks.OnLockVault()
+				}
+			case <-mUnlock.ClickedCh:
+				if callbacks.OnUnlockVault != nil {
+					callbacks.OnUnlockVault()
+				}
+			case <-mQuit.ClickedCh:
+				if callbacks.OnQuit != nil {
+					callbacks.OnQuit()
 				}
 			}
-		}()
-	}, func() {
-		// onExit
-	})
+		}
+	}()
+}
+
+func onExit() {
+	// cleanup
 }
 
 // Quit exits the system tray loop

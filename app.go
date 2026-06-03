@@ -30,6 +30,8 @@ type App struct {
         remember   bool
         verbose    bool
         version    string
+        trayStart  func()
+        trayEnd    func()
 }
 
 // NewApp 创建应用实例
@@ -43,8 +45,8 @@ func NewApp(version string) *App {
 // startup Wails 启动回调
 func (a *App) startup(ctx context.Context) {
         a.ctx = ctx
-        // 启动系统托盘
-        go systray.Run(&systray.Callbacks{
+        // 初始化系统托盘（使用 RunWithExternalLoop，不阻塞）
+        a.trayStart, a.trayEnd = systray.Init(&systray.Callbacks{
                 OnShowWindow: func() {
                         wailsRuntime.WindowShow(ctx)
                 },
@@ -58,6 +60,8 @@ func (a *App) startup(ctx context.Context) {
                         a.QuitApp()
                 },
         })
+        // 启动托盘消息循环
+        a.trayStart()
 }
 
 // --- 前端绑定方法 ---
@@ -287,6 +291,9 @@ func (a *App) QuitApp() {
                 sshagent.CleanupSocket(a.socketPath)
         }
         systray.Quit()
+        if a.trayEnd != nil {
+                a.trayEnd()
+        }
         if a.ctx != nil {
                 wailsRuntime.Quit(a.ctx)
         }
