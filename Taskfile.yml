@@ -1,0 +1,69 @@
+version: '3'
+
+vars:
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
+  ARTIFACT: bw-lite
+  BUILD_DIR: build
+
+tasks:
+  default:
+    desc: 构建项目（当前平台）
+    deps: [build]
+
+  deps:
+    desc: 下载并整理 Go 模块依赖
+    cmds:
+      - go mod download
+      - go mod tidy
+
+  build:
+    desc: 使用 Wails 构建当前平台
+    cmds:
+      - wails build -ldflags "-X main.Version={{.VERSION}}" -o {{.ARTIFACT}}
+
+  dev:
+    desc: 启动 Wails 开发模式
+    cmds:
+      - wails dev -ldflags "-X main.Version={{.VERSION}}"
+
+  generate:
+    desc: 生成 Wails 绑定代码
+    cmds:
+      - wails generate module
+
+  clean:
+    desc: 清理构建产物
+    cmds:
+      - go clean
+      - cmd: rm -rf {{.BUILD_DIR}}
+        platforms: [linux, darwin]
+      - cmd: cmd /c "if exist {{.BUILD_DIR}} rd /s /q {{.BUILD_DIR}}"
+        platforms: [windows]
+
+  test:
+    desc: 运行测试
+    cmds:
+      - go test -v ./...
+
+  fmt:
+    desc: 格式化代码
+    cmds:
+      - go fmt ./...
+
+  vet:
+    desc: 静态分析
+    cmds:
+      - go vet ./...
+
+  modernize:
+    desc: 清理现代化写法
+    cmds:
+      - go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest -fix ./...
+
+  lint:
+    desc: 运行所有代码检查
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: modernize

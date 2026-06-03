@@ -1,0 +1,8 @@
+build/bin
+build/*.exe
+node_modules
+frontend/dist
+*.zip
+.env
+bw-lite
+frontend/package.json.md5
