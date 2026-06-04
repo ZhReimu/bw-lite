@@ -306,17 +306,6 @@ const displayError = computed(() => props.error || localError.value)
           没有加载到 SSH Key
         </div>
       </div>
-
-      <!-- 锁定按钮区 -->
-      <div class="lock-actions">
-        <button class="btn btn-ghost lock-btn" @click="lock">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-icon">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-          </svg>
-          锁定密码库
-        </button>
-      </div>
     </template>
 
     <!-- 签名确认对话框 - Material Design Dialog -->
@@ -689,18 +678,6 @@ const displayError = computed(() => props.error || localError.value)
   text-align: center;
   color: var(--md-on-surface-variant);
   font-size: 14px;
-}
-
-/* 锁定按钮区 */
-.lock-actions {
-  padding-top: 10px;
-  border-top: 1px solid var(--md-outline-variant);
-}
-
-.lock-btn {
-  width: 100%;
-  height: 40px;
-  border-radius: 20px;
 }
 
 .btn-icon {

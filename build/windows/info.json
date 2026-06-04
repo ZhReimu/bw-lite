@@ -8,7 +8,8 @@
 			"ProductVersion": "0.1.0",
 			"FileVersion": "0.1.0",
 			"CompanyName": "bw-lite",
-			"FileDescription": "轻量级 Bitwarden SSH Agent",
+			"FileDescription": "bw-lite",
+			"OriginalFilename": "bw-lite.exe",
 			"LegalCopyright": "(c) 2025-2026, bw-lite",
 			"ProductName": "bw-lite",
 			"Comments": "轻量级 Bitwarden SSH Agent"
@@ -17,10 +18,11 @@
 			"ProductVersion": "0.1.0",
 			"FileVersion": "0.1.0",
 			"CompanyName": "bw-lite",
-			"FileDescription": "轻量级 Bitwarden SSH Agent",
+			"FileDescription": "bw-lite",
+			"OriginalFilename": "bw-lite.exe",
 			"LegalCopyright": "(c) 2025-2026, bw-lite",
 			"ProductName": "bw-lite",
-			"Comments": "轻量级 Bitwarden SSH Agent"
+			"Comments": "Lightweight Bitwarden SSH Agent"
 		}
 	}
 }
