@@ -144,7 +144,7 @@ bw-lite/
 ├── mutex_unix.go                    # 单实例互斥（Unix flock 实现）
 ├── internal/
 │   ├── crypto/crypto.go             # Bitwarden 加解密（PBKDF2/Argon2 + AES-256-CBC-HMAC-SHA256）
-│   ├── logger/logger.go             # 日志等级控制（Normal/Debug）
+│   ├── logger/logger.go             # 日志等级控制（Quiet/Normal/Debug + Error 始终输出）
 │   ├── vault/client.go              # Vaultwarden API 客户端（Prelogin/Login/2FA/Sync + 友好错误消息）
 │   ├── session/session.go           # 登录配置持久化（服务器/邮箱/2FA令牌）
 │   └── sshagent/

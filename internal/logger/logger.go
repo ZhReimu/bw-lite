@@ -55,3 +55,10 @@ func Warn(format string, args ...any) {
 		log.Printf("警告: "+format, args...)
 	}
 }
+
+// Error 错误日志（始终输出，不受日志等级限制）
+func Error(format string, args ...any) {
+	if currentLevel >= LevelQuiet {
+		log.Printf("错误: "+format, args...)
+	}
+}
