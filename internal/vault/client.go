@@ -550,6 +550,58 @@ func (c *Client) doFormRequest(path string, data url.Values, result any) error {
 	return c.doHTTPRequest(req, result)
 }
 
+// vaultErrorResponse Vaultwarden 标准错误响应格式
+type vaultErrorResponse struct {
+	Message          string              `json:"message"`
+	ValidationErrors map[string][]string `json:"validationErrors"`
+	ErrorModel       *vaultErrorModel    `json:"errorModel"`
+	Error            string              `json:"error"`
+	ErrorDescription string              `json:"error_description"`
+}
+
+// vaultErrorModel Vaultwarden 错误模型
+type vaultErrorModel struct {
+	Message string `json:"message"`
+	Object  string `json:"object"`
+}
+
+// extractVaultError 从 HTTP 响应体中提取用户友好的错误消息
+// 优先提取 message 字段，避免将完整 JSON 原始内容展示给用户
+func extractVaultError(statusCode int, body []byte) string {
+	bodyStr := string(body)
+
+	// 尝试解析为 Vaultwarden 标准错误格式
+	var errResp vaultErrorResponse
+	if err := json.Unmarshal(body, &errResp); err == nil {
+		// 优先使用 message 字段
+		if errResp.Message != "" {
+			return errResp.Message
+		}
+		// 其次使用 error_description
+		if errResp.ErrorDescription != "" {
+			return errResp.ErrorDescription
+		}
+		// 再次使用 error 字段
+		if errResp.Error != "" {
+			return errResp.Error
+		}
+		// 最后尝试 validationErrors
+		for _, msgs := range errResp.ValidationErrors {
+			if len(msgs) > 0 && msgs[0] != "" {
+				return msgs[0]
+			}
+		}
+	}
+
+	// JSON 解析失败，检查是否是二步验证相关的响应（需要保留完整 JSON 供上层解析）
+	if strings.Contains(bodyStr, "TwoFactorProviders") || strings.Contains(bodyStr, "Two factor required") {
+		return bodyStr
+	}
+
+	// 无法解析的 JSON，返回简短提示
+	return fmt.Sprintf("请求失败 (HTTP %d)", statusCode)
+}
+
 // doHTTPRequest 执行 HTTP 请求并解析响应
 func (c *Client) doHTTPRequest(req *http.Request, result any) error {
 	resp, err := http.DefaultClient.Do(req)
@@ -565,17 +617,21 @@ func (c *Client) doHTTPRequest(req *http.Request, result any) error {
 
 	logger.Debug("[http] %s %s → HTTP %d (bodyLen=%d)", req.Method, req.URL.Path, resp.StatusCode, len(respBody))
 
-	// 400 可能是二步验证要求，保留完整 JSON 供上层解析
+	// 400 可能是二步验证要求，需要保留完整 JSON 供上层解析
 	if resp.StatusCode == 400 {
-		return fmt.Errorf("认证失败 (HTTP 400): %s", string(respBody))
+		bodyStr := string(respBody)
+		if strings.Contains(bodyStr, "TwoFactorProviders") || strings.Contains(bodyStr, "Two factor required") {
+			return fmt.Errorf("认证失败 (HTTP 400): %s", bodyStr)
+		}
+		return fmt.Errorf("认证失败: %s", extractVaultError(resp.StatusCode, respBody))
 	}
 
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return fmt.Errorf("认证失败 (HTTP %d): %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("认证失败: %s", extractVaultError(resp.StatusCode, respBody))
 	}
 
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("请求失败 (HTTP %d): %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("请求失败: %s", extractVaultError(resp.StatusCode, respBody))
 	}
 
 	if result != nil {

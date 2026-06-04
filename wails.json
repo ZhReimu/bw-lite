@@ -13,7 +13,7 @@
     "productIdentifier": "com.bw-lite.app",
     "description": "轻量级 Bitwarden SSH Agent",
     "copyright": "(c) 2025-2026, bw-lite",
-    "comments": "Lightweight Bitwarden SSH Agent",
+    "comments": "轻量级 Bitwarden SSH Agent",
     "version": "0.1.0"
   }
 }

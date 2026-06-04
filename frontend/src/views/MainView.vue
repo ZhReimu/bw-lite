@@ -69,6 +69,16 @@ async function unlock() {
   }
 }
 
+async function logout() {
+  try {
+    const s = await App.Logout()
+    emit('update:state', s)
+    localError.value = ''
+  } catch (e: any) {
+    localError.value = e.message
+  }
+}
+
 async function toggleRemember() {
   try {
     const s = await App.SetRemember(!props.state?.remember)
@@ -216,6 +226,18 @@ const displayError = computed(() => props.error || localError.value)
           {{ unlocking ? '解锁中...' : '解锁密码库' }}
         </button>
       </form>
+
+      <!-- 锁定状态下显示登出按钮 -->
+      <div class="locked-actions">
+        <button class="btn btn-ghost logout-btn" @click="logout">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-svg-icon">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          登出
+        </button>
+      </div>
     </div>
 
     <!-- 正常运行 -->
@@ -284,7 +306,7 @@ const displayError = computed(() => props.error || localError.value)
         </div>
       </div>
 
-      <!-- 锁定按钮 -->
+      <!-- 锁定按钮区 -->
       <div class="lock-actions">
         <button class="btn btn-ghost lock-btn" @click="lock">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-svg-icon">
@@ -391,6 +413,7 @@ const displayError = computed(() => props.error || localError.value)
   color: var(--danger);
   font-size: 13px;
   line-height: 1.4;
+  word-break: break-word;
 }
 
 .alert-svg-icon {
@@ -442,6 +465,19 @@ const displayError = computed(() => props.error || localError.value)
   width: 100%;
   height: 38px;
   font-weight: 600;
+}
+
+/* 锁定状态下的登出按钮 */
+.locked-actions {
+  margin-top: 12px;
+}
+
+.locked-actions .logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  font-size: 13px;
 }
 
 /* 信息卡片 */

@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, onMounted } from 'vue'
+import { App } from '../../bindings/bw-lite'
 
 const props = defineProps<{
   savedServerURL?: string
@@ -9,6 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   login: [req: { serverURL: string; email: string; password: string }]
+  logout: []
 }>()
 
 const serverURL = ref('')
@@ -17,11 +19,15 @@ const password = ref('')
 const submitting = ref(false)
 const showPassword = ref(false)
 
+// 判断是否为输入主密码状态（服务器和邮箱都有保存值）
+const hasSavedSession = ref(false)
+
 onMounted(() => {
   serverURL.value = props.savedServerURL || ''
   email.value = props.savedEmail || ''
+  hasSavedSession.value = !!(serverURL.value && email.value)
   // 如果服务器和邮箱都有值，自动聚焦密码框
-  if (serverURL.value && email.value) {
+  if (hasSavedSession.value) {
     setTimeout(() => {
       document.getElementById('password')?.focus()
     }, 100)
@@ -38,6 +44,15 @@ async function submit() {
   })
   // 父组件处理完登录后会更新状态，这里延迟重置 submitting
   setTimeout(() => { submitting.value = false }, 2000)
+}
+
+async function handleLogout() {
+  try {
+    await App.ClearSession()
+    emit('logout')
+  } catch (e: any) {
+    console.error('登出失败', e)
+  }
 }
 </script>
 
@@ -92,6 +107,7 @@ async function submit() {
             placeholder="https://vault.example.com"
             required
             autocomplete="url"
+            :readonly="hasSavedSession"
           />
         </div>
 
@@ -105,6 +121,7 @@ async function submit() {
             placeholder="user@example.com"
             required
             autocomplete="email"
+            :readonly="hasSavedSession"
           />
         </div>
 
@@ -149,6 +166,18 @@ async function submit() {
           {{ submitting ? '登录中...' : '登录' }}
         </button>
       </form>
+
+      <!-- 输入主密码状态下显示登出按钮 -->
+      <div v-if="hasSavedSession" class="login-actions">
+        <button class="btn btn-ghost logout-btn" @click="handleLogout">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-svg-icon">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          登出
+        </button>
+      </div>
 
       <div class="login-footer">
         <p>密码不会保存到磁盘，每次启动需重新输入</p>
@@ -206,6 +235,7 @@ async function submit() {
   color: var(--danger);
   font-size: 13px;
   line-height: 1.4;
+  word-break: break-word;
 }
 
 .alert-svg-icon {
@@ -274,6 +304,33 @@ async function submit() {
   border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
+}
+
+/* 登出按钮区域 */
+.login-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: center;
+}
+
+.logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  font-size: 13px;
+}
+
+.btn-svg-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* 只读输入框样式 */
+.input[readonly] {
+  opacity: 0.7;
+  cursor: not-allowed;
+  background: var(--bg-secondary);
 }
 
 .login-footer {

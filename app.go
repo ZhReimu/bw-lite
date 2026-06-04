@@ -24,12 +24,14 @@ type App struct {
 	vault   *vault.Client
 	agent   *sshagent.BwAgent
 	sessMgr *session.Manager
+	menu    *menuRefs
 
-	socketPath string
-	locked     bool
-	remember   bool
-	verbose    bool
-	version    string
+	socketPath      string
+	locked          bool
+	remember        bool
+	verbose         bool
+	version         string
+	lightweightMode bool
 
 	// 签名确认相关
 	signMu      sync.Mutex
@@ -55,6 +57,16 @@ func (a *App) SetApp(app *application.App) {
 // SetWindow 设置主窗口引用
 func (a *App) SetWindow(window *application.WebviewWindow) {
 	a.window = window
+}
+
+// SetMenu 设置菜单引用
+func (a *App) SetMenu(refs *menuRefs) {
+	a.menu = refs
+}
+
+// SetLightweightMode 设置轻量模式
+func (a *App) SetLightweightMode(enabled bool) {
+	a.lightweightMode = enabled
 }
 
 // ServiceStartup Wails v3 服务启动回调
@@ -150,12 +162,13 @@ func (a *App) Login(req LoginRequest) LoginResponse {
 		}
 		return LoginResponse{
 			Success: false,
-			Error:   err.Error(),
+			Error:   extractErrorMessage(err),
 		}
 	}
 
 	a.vault = client
 	a.completeLogin()
+	a.emitMenuUpdate(true)
 	return LoginResponse{Success: true}
 }
 
@@ -249,8 +262,8 @@ func (a *App) UnlockVault(req UnlockVaultRequest) *AppState {
 
 	err := client.Login(email, req.Password)
 	if err != nil {
-		// 登录失败，通知前端
-		a.app.Event.Emit("unlock-error", err.Error())
+		// 登录失败，通知前端（只显示友好的错误消息）
+		a.app.Event.Emit("unlock-error", extractErrorMessage(err))
 		return a.GetState()
 	}
 
@@ -279,6 +292,10 @@ func (a *App) SetRemember(remember bool) *AppState {
 	a.remember = remember
 	if a.agent != nil {
 		a.agent.SetRememberAllow(remember)
+	}
+	// 同步更新菜单勾选状态
+	if a.menu != nil {
+		a.menu.setRemember(remember)
 	}
 	return a.GetState()
 }
@@ -332,6 +349,7 @@ func (a *App) Logout() *AppState {
 	a.socketPath = ""
 	a.remember = false
 	a.emitTrayUpdate("logged-in", false)
+	a.emitMenuUpdate(false)
 	return a.GetState()
 }
 
@@ -397,7 +415,9 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	a.signMu.Unlock()
 
 	// 1. 将窗口弹出至前台
-	a.window.Show()
+	if a.window != nil {
+		a.window.Show()
+	}
 
 	// 2. 发送事件给前端显示确认对话框
 	reqJSON, _ := json.Marshal(map[string]string{
@@ -424,6 +444,13 @@ func (a *App) emitTrayUpdate(event string, data ...interface{}) {
 	// 托盘状态更新通过自定义事件通知
 	if a.app != nil {
 		a.app.Event.Emit("tray-"+event, data...)
+	}
+}
+
+// emitMenuUpdate 根据登录状态更新菜单项可见性
+func (a *App) emitMenuUpdate(loggedIn bool) {
+	if a.menu != nil {
+		a.menu.setLoggedIn(loggedIn)
 	}
 }
 
@@ -454,5 +481,66 @@ func extract2FAMessage(err error) string {
 	if found := strings.Contains(msg, "{"); found {
 		return "需要二步验证"
 	}
+	return msg
+}
+
+// extractErrorMessage 从错误信息中提取用户友好的消息
+// 处理 Vaultwarden 返回的 JSON 格式错误，只显示 message 字段
+func extractErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+
+	// 尝试从错误消息中提取 JSON 部分
+	jsonStart := strings.Index(msg, "{")
+	if jsonStart == -1 {
+		return msg
+	}
+
+	jsonBody := msg[jsonStart:]
+
+	// 尝试解析为 Vaultwarden 标准错误格式
+	var errResp struct {
+		Message          string              `json:"message"`
+		ErrorDescription string              `json:"error_description"`
+		Error            string              `json:"error"`
+		ValidationErrors map[string][]string `json:"validationErrors"`
+	}
+
+	if jsonErr := json.Unmarshal([]byte(jsonBody), &errResp); jsonErr == nil {
+		// 优先使用 message 字段
+		if errResp.Message != "" {
+			return errResp.Message
+		}
+		// 其次使用 error_description
+		if errResp.ErrorDescription != "" {
+			return errResp.ErrorDescription
+		}
+		// 再次使用 error 字段
+		if errResp.Error != "" {
+			return errResp.Error
+		}
+		// 最后尝试 validationErrors
+		for _, msgs := range errResp.ValidationErrors {
+			if len(msgs) > 0 && msgs[0] != "" {
+				return msgs[0]
+			}
+		}
+	}
+
+	// JSON 解析失败，返回原始消息（去掉 HTTP 状态码前缀）
+	// 格式类似 "认证失败 (HTTP 400): {...}"
+	if jsonStart > 0 {
+		prefix := strings.TrimSpace(msg[:jsonStart])
+		// 去掉尾部冒号和空格
+		prefix = strings.TrimRight(prefix, ": ")
+		// 去掉 HTTP 状态码部分
+		if idx := strings.Index(prefix, "(HTTP"); idx > 0 {
+			prefix = strings.TrimSpace(prefix[:idx])
+		}
+		return prefix
+	}
+
 	return msg
 }

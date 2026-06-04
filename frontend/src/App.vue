@@ -41,6 +41,17 @@ async function afterLogin() {
   }
 }
 
+// 登出处理（从登录界面登出）
+async function handleLogout() {
+  try {
+    const s = await App.Logout()
+    state.value = s
+    error.value = ''
+  } catch (e: any) {
+    error.value = e.message || '登出失败'
+  }
+}
+
 // 状态刷新
 async function refreshState() {
   try {
@@ -115,6 +126,7 @@ function handleError(msg: string) {
       :saved-email="state?.email"
       :error="error"
       @login="handleLogin"
+      @logout="handleLogout"
     />
 
     <!-- 主界面 -->

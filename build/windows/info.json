@@ -6,10 +6,12 @@
                 "0000": {
                         "ProductVersion": "0.1.0",
                         "CompanyName": "bw-lite",
-                        "FileDescription": "bw-lite",
+                        "FileDescription": "bw-lite - 轻量级 Bitwarden SSH Agent",
                         "LegalCopyright": "(c) 2025-2026, bw-lite",
                         "ProductName": "bw-lite",
-                        "Comments": "Lightweight Bitwarden SSH Agent"
+                        "OriginalFilename": "bw-lite.exe",
+                        "InternalName": "bw-lite",
+                        "Comments": "轻量级 Bitwarden SSH Agent"
                 }
         }
 }

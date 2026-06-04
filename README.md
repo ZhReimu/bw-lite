@@ -1,6 +1,6 @@
 # bw-lite
 
-轻量级 Bitwarden SSH Agent，使用 Wails2 + Vue3 构建。
+轻量级 Bitwarden SSH Agent，使用 Wails v3 + Vue3 构建。
 
 仅保留 Bitwarden Desktop 的 **登录** 和 **SSH Key 管理** 功能，作为系统 SSH Agent 运行。
 
@@ -13,31 +13,34 @@
 - SSH Key 同步（Vault 中 type=5 的条目）
 - 标准 SSH Agent 协议（兼容 OpenSSH）
 - **GUI 签名确认**（Wails 窗口弹窗确认）
-- **记住授权状态**（允许过一次后在锁定前自动允许签名）
+- **记住授权状态**（允许过一次后在锁定前自动允许签名，菜单栏复选框切换）
 - 锁定/解锁（锁定时安全清除私钥与敏感数据，解锁需重新输入主密码）
-- **系统托盘**（支持右键显示窗口/锁定/解锁/退出，窗口关闭后保持运行）
+- **系统托盘**（支持右键显示窗口/锁定/解锁/轻量模式/退出，窗口关闭后保持运行）
+- **轻量模式**（托盘右键开启，释放 WebView2 资源降低内存占用，点击"打开主界面"恢复）
+- **单实例互斥**（同一时刻只允许运行一个 bw-lite 进程）
 - SSHSIG 检测（git commit 签名场景）
 - 支持 PBKDF2 / Argon2id KDF
 - 自动兼容 HKDF-Expand（新版）和 HMAC（旧版）密钥扩展
 - 跨平台支持（Linux / macOS / Windows）
+- **友好的错误提示**（认证失败时只显示用户友好的消息，不再展示原始 JSON）
 
 ## 技术栈
 
 - **前端**：Vue 3 + Vite + TypeScript
-- **后端**：Go + Wails v2
+- **后端**：Go + Wails v3
 - **加密**：Bitwarden 标准（AES-256-CBC + HMAC-SHA-256）
 
 ## 开发
 
 ```bash
 # 安装 Wails CLI
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+go install github.com/wailsapp/wails/v3/cmd/wails3@latest
 
 # 开发模式（热重载）
-wails dev
+wails3 dev
 
 # 构建
-wails build
+wails3 task build
 
 # 或使用 Taskfile
 task dev
@@ -58,6 +61,8 @@ task build
 
 首次运行时输入服务器地址、邮箱和主密码。登录成功后自动保存服务器和邮箱，下次只需输入密码。
 
+如果已有保存的登录配置（输入主密码状态），界面会显示登出按钮，可以清除保存的配置。
+
 ### 主界面
 
 - 查看已加载的 SSH Key 列表
@@ -66,25 +71,41 @@ task build
 - 切换「记住授权」
 - 登出/退出
 
+锁定状态下（需要输入主密码解锁），同样可以点击登出按钮退出登录。
+
 ### 系统托盘
 
 窗口关闭后程序继续运行，右键托盘图标可：
-- 显示窗口
+- 打开主界面
 - 锁定/解锁密码库（互斥显示，解锁需输入主密码）
+- 轻量模式（开启后释放 WebView2 资源，界面销毁，直到重新点击"打开主界面"恢复）
 - 退出程序
 
 ### 文件菜单
 
 应用菜单栏「文件」菜单提供以下操作：
 - 锁定密码库（Ctrl+L）
-- 记住授权（切换是否允许签名后自动通过）
+- 记住授权（复选框，显示当前开启/关闭状态）
 - 刷新密钥列表（Ctrl+R）
 - 登出
 - 退出（Ctrl+Q）
 
+**注意**：未登录时，锁定密码库、记住授权、刷新密钥列表、登出菜单项会自动隐藏。
+
 ### 记住授权
 
 开启后，签名确认时允许过一次的密钥会被记住。之后同一会话中使用该密钥签名时自动通过，无需再次确认。锁定密码库后，所有已记住的授权自动清空。
+
+### 轻量模式
+
+通过托盘右键菜单开启轻量模式后：
+1. 主界面窗口隐藏，WebView2 资源释放（导航至空白页）
+2. SSH Agent 继续在后台运行，已授权的签名自动通过
+3. 点击托盘"打开主界面"即可恢复窗口和 WebView2
+
+### 单实例互斥
+
+同一时刻只允许运行一个 bw-lite 进程。如果已有实例在运行，再次启动时会提示并退出。
 
 ## 验证 SSH Agent
 
@@ -112,31 +133,29 @@ git commit --allow-empty -m "test ssh signing"
 
 ```
 bw-lite/
-├── main.go                          # 入口：Wails 应用配置
+├── main.go                          # 入口：Wails 应用配置 + 单实例互斥
 ├── app.go                           # Wails 绑定：前端可调用的 Go 方法
+├── menu_tray.go                     # 菜单与托盘构建（动态隐藏/复选框/轻量模式）
+├── mutex.go                         # 单实例互斥（文件锁实现）
 ├── internal/
 │   ├── crypto/crypto.go             # Bitwarden 加解密（PBKDF2/Argon2 + AES-256-CBC-HMAC-SHA256）
 │   ├── logger/logger.go             # 日志等级控制（Normal/Debug）
-│   ├── vault/client.go              # Vaultwarden API 客户端（Prelogin/Login/2FA/Sync）
+│   ├── vault/client.go              # Vaultwarden API 客户端（Prelogin/Login/2FA/Sync + 友好错误消息）
 │   ├── session/session.go           # 登录配置持久化（服务器/邮箱/2FA令牌）
-│   ├── systray/
-│   │   ├── tray.go                 # 系统托盘管理器（TrayManager：显示/锁定/解锁/退出）
-│   │   ├── icon_unix.go            # 图标嵌入（Linux/macOS，512×512 PNG）
-│   │   └── icon_windows.go         # 图标嵌入（Windows，多尺寸 ICO）
 │   └── sshagent/
 │       ├── agent.go                 # SSH Agent 实现（agent.ExtendedAgent + 签名确认回调）
 │       ├── socket_unix.go           # Unix Socket 监听（Linux/macOS）
 │       └── socket_windows.go        # Named Pipe 监听（Windows）
 ├── frontend/                        # Vue 3 前端
 │   ├── src/
-│   │   ├── App.vue                  # 根组件（路由登录/主界面）
+│   │   ├── App.vue                  # 根组件（路由登录/主界面 + 登出处理）
 │   │   ├── views/
-│   │   │   ├── LoginView.vue        # 登录页面
-│   │   │   └── MainView.vue         # 主界面（密钥列表/状态/操作）
+│   │   │   ├── LoginView.vue        # 登录页面（含登出按钮、只读字段）
+│   │   │   └── MainView.vue         # 主界面（密钥列表/状态/操作 + 锁定态登出）
 │   │   ├── main.ts                  # 入口
 │   │   └── style.css                # 全局样式
-│   └── wailsjs/                     # Wails 自动生成的绑定代码
-├── build/                           # 构建资源（图标等）
+│   └── bindings/                    # Wails 自动生成的绑定代码
+├── build/                           # 构建资源（图标、Windows 版本信息等）
 ├── Taskfile.yml                     # 构建任务
 └── wails.json                       # Wails 配置
 ```
