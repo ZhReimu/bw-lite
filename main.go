@@ -50,15 +50,14 @@ func main() {
 
 	// 创建主窗口
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:              "bw-lite",
-		Width:              420,
-		Height:             600,
-		MinWidth:           360,
-		MinHeight:          500,
-		BackgroundColour:   application.NewRGB(255, 255, 255),
-		URL:                "/",
-		Hidden:             false,
-		UseApplicationMenu: true,
+		Title:            "bw-lite",
+		Width:            420,
+		Height:           600,
+		MinWidth:         360,
+		MinHeight:        500,
+		BackgroundColour: application.NewRGB(255, 255, 255),
+		URL:              "/",
+		Hidden:           false,
 	})
 
 	// 将窗口引用传给 App 服务

@@ -15,6 +15,7 @@ import (
 	"bw-lite/internal/vault"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // App Wails v3 服务结构
@@ -138,7 +139,9 @@ func (a *App) GetSavedSession() *LoginRequest {
 func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("Login panic: %v", r)
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			logger.Error("Login panic: %v\nStack:\n%s", r, string(buf[:n]))
 			resp = LoginResponse{Success: false, Error: fmt.Sprintf("登录异常: %v", r)}
 		}
 	}()
@@ -147,6 +150,11 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 		logger.SetLevel(logger.LevelDebug)
 	} else {
 		logger.SetLevel(logger.LevelNormal)
+	}
+
+	// 参数校验
+	if req.ServerURL == "" || req.Email == "" || req.Password == "" {
+		return LoginResponse{Success: false, Error: "服务器地址、邮箱和密码不能为空"}
 	}
 
 	client := vault.NewClient(req.ServerURL)
@@ -183,7 +191,9 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 func (a *App) LoadKeys() (state *AppState) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("LoadKeys panic: %v", r)
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			logger.Error("LoadKeys panic: %v\nStack:\n%s", r, string(buf[:n]))
 			state = &AppState{LoggedIn: true, Locked: true, Version: a.version}
 		}
 	}()
@@ -217,7 +227,9 @@ func (a *App) LoadKeys() (state *AppState) {
 func (a *App) StartAgent() (state *AppState) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("StartAgent panic: %v", r)
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			logger.Error("StartAgent panic: %v\nStack:\n%s", r, string(buf[:n]))
 			state = a.GetState()
 		}
 	}()
@@ -272,8 +284,12 @@ type UnlockVaultRequest struct {
 func (a *App) UnlockVault(req UnlockVaultRequest) (state *AppState) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("UnlockVault panic: %v", r)
-			a.app.Event.Emit("unlock-error", fmt.Sprintf("解锁异常: %v", r))
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			logger.Error("UnlockVault panic: %v\nStack:\n%s", r, string(buf[:n]))
+			if a.app != nil {
+				a.app.Event.Emit("unlock-error", fmt.Sprintf("解锁异常: %v", r))
+			}
 			state = a.GetState()
 		}
 	}()
@@ -408,6 +424,14 @@ func (a *App) QuitApp() {
 	if a.socketPath != "" {
 		sshagent.CleanupSocket(a.socketPath)
 	}
+
+	// 显式关闭窗口，确保 WebView2 子进程退出
+	if a.window != nil {
+		// 移除 WindowClosing hook，避免 Hide 拦截关闭
+		a.window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {})
+		a.window.Close()
+	}
+
 	a.app.Quit()
 }
 
