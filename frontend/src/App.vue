@@ -260,6 +260,12 @@ html, body {
   font-size: 12px;
 }
 
+/* 隐藏 WebView2 (Edge) 原生密码显示按钮，避免和自定义眼睛按钮重叠 */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
 /* 输入框 */
 .input {
   width: 100%;
