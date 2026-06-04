@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -48,6 +47,12 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
+		Windows: application.WindowsOptions{
+			DisableQuitOnLastWindowClosed: true,
+		},
+		Linux: application.LinuxOptions{
+			DisableQuitOnLastWindowClosed: true,
+		},
 	})
 
 	// 创建主窗口
@@ -74,14 +79,7 @@ func main() {
 	// 构建系统托盘（将托盘菜单项合并到同一个 menuRefs）
 	buildSystemTrayInto(app, appService, window, menuRefs)
 
-	// 窗口关闭时隐藏而非退出（除非 forceClose 标志为 true）
-	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if appService.forceClose {
-			return // 允许真正关闭
-		}
-		e.Cancel()
-		window.Hide()
-	})
+	registerMainWindowClosingHook(window, appService)
 
 	// 运行应用
 	err := app.Run()

@@ -104,13 +104,13 @@ task build
 ### 轻量模式
 
 通过托盘右键菜单开启轻量模式后：
-1. 主界面窗口隐藏，WebView2 资源释放（导航至空白页）
+1. 主界面窗口关闭，WebView2 资源释放
 2. SSH Agent 继续在后台运行，已授权的签名自动通过
 3. 点击托盘"打开主界面"或左键点击托盘图标即可恢复窗口和 WebView2
 
 ### 单实例互斥
 
-同一时刻只允许运行一个 bw-lite 进程。如果已有实例在运行，再次启动时会提示并退出。Windows 使用 LockFileEx 实现，Unix 使用 flock 实现。
+同一时刻只允许运行一个 bw-lite 进程。如果已有实例在运行，再次启动时会提示并退出。Windows 使用命名 Mutex 实现，Unix 使用 flock 实现。
 
 ## 验证 SSH Agent
 
@@ -141,7 +141,7 @@ bw-lite/
 ├── main.go                          # 入口：Wails 应用配置 + 单实例互斥
 ├── app.go                           # Wails 绑定：前端可调用的 Go 方法
 ├── menu_tray.go                     # 菜单与托盘构建（动态隐藏/复选框/轻量模式/左键点击）
-├── mutex_windows.go                 # 单实例互斥（Windows LockFileEx 实现）
+├── mutex_windows.go                 # 单实例互斥（Windows 命名 Mutex 实现）
 ├── mutex_unix.go                    # 单实例互斥（Unix flock 实现）
 ├── internal/
 │   ├── crypto/crypto.go             # Bitwarden 加解密（PBKDF2/Argon2 + AES-256-CBC-HMAC-SHA256）
