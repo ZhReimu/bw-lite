@@ -142,11 +142,9 @@ func buildSystemTrayInto(app *application.App, appService *App, window *applicat
 	trayMenu := app.NewMenu()
 
 	refs.mTrayShow = trayMenu.Add("打开主界面")
-	trayMenu.AddSeparator()
 
 	refs.mTrayLock = trayMenu.Add("锁定密码库")
 	refs.mTrayUnlock = trayMenu.Add("解锁密码库")
-	trayMenu.AddSeparator()
 
 	// 轻量模式 checkbox
 	refs.mTrayLight = trayMenu.AddCheckbox("轻量模式", false).
@@ -168,8 +166,6 @@ func buildSystemTrayInto(app *application.App, appService *App, window *applicat
 				}
 			}
 		})
-
-	trayMenu.AddSeparator()
 
 	refs.mTrayQuit = trayMenu.Add("退出")
 
