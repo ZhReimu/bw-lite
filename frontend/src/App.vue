@@ -116,7 +116,7 @@ function handleError(msg: string) {
     <!-- 加载中 -->
     <div v-if="loading" class="loading-screen">
       <div class="loading-spinner"></div>
-      <p>加载中...</p>
+      <p class="loading-text">加载中...</p>
     </div>
 
     <!-- 登录页面 -->
@@ -142,20 +142,48 @@ function handleError(msg: string) {
 
 <style>
 :root {
-  /* Catppuccin Latte (Light) */
-  --bg-primary: #eff1f5;
-  --bg-secondary: #e6e9ef;
-  --bg-surface: #ccd0da;
-  --text-primary: #4c4f69;
-  --text-secondary: #5c5f77;
-  --text-dim: #8c8fa1;
-  --accent: #1e66f5;
-  --accent-hover: #2a6ef5;
-  --success: #40a02b;
-  --warning: #df8e1d;
-  --danger: #d20f39;
-  --border: #bcc0cc;
-  --shadow: rgba(0, 0, 0, 0.08);
+  /* Material Design 3 配色方案 */
+  --md-primary: #1a73e8;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #d3e3fd;
+  --md-on-primary-container: #041e49;
+  --md-secondary: #5f6368;
+  --md-on-secondary: #ffffff;
+  --md-secondary-container: #e8eaed;
+  --md-on-secondary-container: #1c1b1f;
+  --md-tertiary: #006c4c;
+  --md-error: #b3261e;
+  --md-on-error: #ffffff;
+  --md-error-container: #f9dedc;
+  --md-on-error-container: #410e0b;
+  --md-surface: #fdf8f5;
+  --md-surface-dim: #f4f0ec;
+  --md-surface-container: #ede9e5;
+  --md-surface-container-low: #f4f0ec;
+  --md-surface-container-high: #e7e3df;
+  --md-surface-container-highest: #e1ddd9;
+  --md-on-surface: #1c1b1f;
+  --md-on-surface-variant: #49454f;
+  --md-outline: #79747e;
+  --md-outline-variant: #cac4d0;
+  --md-inverse-surface: #313033;
+  --md-inverse-on-surface: #f4eff4;
+  --md-shadow: rgba(0, 0, 0, 0.15);
+
+  /* 语义化映射 */
+  --bg-primary: var(--md-surface);
+  --bg-secondary: var(--md-surface-container);
+  --bg-surface: var(--md-surface-container-high);
+  --text-primary: var(--md-on-surface);
+  --text-secondary: var(--md-on-surface-variant);
+  --text-dim: var(--md-outline);
+  --accent: var(--md-primary);
+  --accent-hover: #1557b0;
+  --success: var(--md-tertiary);
+  --warning: #e8a000;
+  --danger: var(--md-error);
+  --border: var(--md-outline-variant);
+  --shadow: var(--md-shadow);
 }
 
 * {
@@ -167,109 +195,151 @@ function handleError(msg: string) {
 html, body {
   height: 100%;
   overflow: hidden;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font-family: 'Google Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .app-container {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg-primary);
+  background: var(--md-surface);
 }
 
-/* 滚动条 */
+/* 滚动条 - Material Design 风格 */
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
+  background: var(--md-outline-variant);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-dim);
+  background: var(--md-outline);
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
-/* 加载动画 */
+/* 加载动画 - Material Design 风格 */
 .loading-screen {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 100%;
-  gap: 16px;
-  color: var(--text-secondary);
+  gap: 20px;
+  color: var(--md-on-surface-variant);
 }
 
 .loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--border);
-  border-top-color: var(--accent);
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--md-primary-container);
+  border-top-color: var(--md-primary);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.loading-text {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
 }
 
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
 
-/* 通用按钮 */
+/* Material Design 按钮 */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 16px;
+  gap: 8px;
+  padding: 10px 24px;
   border: none;
-  border-radius: 6px;
+  border-radius: 20px;
   font-size: 14px;
   font-weight: 500;
+  letter-spacing: 0.1px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
   outline: none;
+  position: relative;
+  overflow: hidden;
+  text-transform: none;
+}
+
+.btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 0.2s;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.btn:hover::after {
+  opacity: 0.08;
+}
+
+.btn:active::after {
+  opacity: 0.16;
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: #fff;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 1px 3px rgba(0,0,0,0.08);
 }
 .btn-primary:hover {
-  background: var(--accent-hover);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 2px 6px rgba(0,0,0,0.1);
 }
 .btn-primary:disabled {
-  opacity: 0.5;
+  background: rgba(28, 27, 31, 0.12);
+  color: rgba(28, 27, 31, 0.38);
+  box-shadow: none;
   cursor: not-allowed;
+}
+.btn-primary:disabled::after {
+  display: none;
 }
 
 .btn-danger {
-  background: var(--danger);
-  color: #fff;
+  background: var(--md-error);
+  color: var(--md-on-error);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 1px 3px rgba(0,0,0,0.08);
 }
 .btn-danger:hover {
-  background: #e02a4a;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 2px 6px rgba(0,0,0,0.1);
 }
 
 .btn-ghost {
   background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
+  color: var(--md-primary);
+  border: 1px solid var(--md-outline);
 }
 .btn-ghost:hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  background: var(--md-primary-container);
+  border-color: var(--md-primary);
 }
 
 .btn-sm {
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: 6px 16px;
+  font-size: 13px;
+  border-radius: 16px;
 }
 
 /* 隐藏 WebView2 (Edge) 原生密码显示按钮，避免和自定义眼睛按钮重叠 */
@@ -278,54 +348,60 @@ input::-ms-clear {
   display: none;
 }
 
-/* 输入框 */
+/* Material Design 输入框 - 填充样式 */
 .input {
   width: 100%;
-  padding: 8px 12px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-size: 14px;
+  padding: 16px 12px 4px;
+  background: var(--md-surface-container-high);
+  border: none;
+  border-bottom: 2px solid var(--md-on-surface-variant);
+  border-radius: 4px 4px 0 0;
+  color: var(--md-on-surface);
+  font-size: 16px;
   outline: none;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.2s;
+  caret-color: var(--md-primary);
 }
 .input:focus {
-  border-color: var(--accent);
+  border-bottom-color: var(--md-primary);
+  background: var(--md-surface-container);
 }
 .input::placeholder {
-  color: var(--text-dim);
+  color: var(--md-on-surface-variant);
+  opacity: 0;
 }
 
-/* 标签 */
+/* 标签 - Material Design 浮动标签 */
 .label {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 0;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-weight: 400;
+  color: var(--md-on-surface-variant);
+  letter-spacing: 0.4px;
 }
 
-/* 状态徽章 */
+/* 状态徽章 - Material Design Chip */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
 }
 .badge-success {
-  background: rgba(64, 160, 43, 0.12);
-  color: var(--success);
+  background: rgba(0, 108, 76, 0.12);
+  color: var(--md-tertiary);
 }
 .badge-warning {
-  background: rgba(223, 142, 29, 0.12);
-  color: var(--warning);
+  background: rgba(232, 160, 0, 0.12);
+  color: #a06800;
 }
 .badge-danger {
-  background: rgba(210, 15, 57, 0.12);
-  color: var(--danger);
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
 }
 </style>

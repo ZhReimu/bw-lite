@@ -1,3 +1,5 @@
+//go:build !windows
+
 package main
 
 import (
@@ -11,7 +13,7 @@ import (
 var singleInstanceLock *os.File
 
 // acquireSingleInstanceLock 获取单实例锁，确保同一时刻只有一个 bw-lite 进程运行
-// 使用文件锁实现，跨平台兼容
+// Unix 系统使用 flock 实现
 func acquireSingleInstanceLock() bool {
 	lockDir := getLockDir()
 	if err := os.MkdirAll(lockDir, 0700); err != nil {

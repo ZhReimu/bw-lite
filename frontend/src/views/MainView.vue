@@ -170,16 +170,16 @@ const displayError = computed(() => props.error || localError.value)
 
 <template>
   <div class="main-view">
-    <!-- 顶部状态栏 -->
-    <div class="status-bar">
+    <!-- 顶部状态栏 - Material Design Card -->
+    <div class="status-card">
       <div class="status-left">
         <!-- Lock icon -->
-        <svg v-if="state?.locked" class="status-svg-icon warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg v-if="state?.locked" class="status-icon warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
         </svg>
         <!-- Check circle icon -->
-        <svg v-else class="status-svg-icon success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg v-else class="status-icon success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
           <polyline points="22 4 12 14.01 9 11.01"/>
         </svg>
@@ -190,19 +190,19 @@ const displayError = computed(() => props.error || localError.value)
       </div>
     </div>
 
-    <!-- 错误提示 -->
-    <div v-if="displayError" class="error-alert">
-      <svg class="alert-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 错误提示 - Material Design Banner -->
+    <div v-if="displayError" class="error-banner">
+      <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"/>
         <line x1="12" y1="8" x2="12" y2="12"/>
         <line x1="12" y1="16" x2="12.01" y2="16"/>
       </svg>
-      <span>{{ displayError }}</span>
+      <span class="banner-text">{{ displayError }}</span>
     </div>
 
     <!-- 锁定状态：需要输入主密码解锁 -->
     <div v-if="state?.locked" class="locked-section">
-      <svg class="locked-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <svg class="locked-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
         <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
       </svg>
@@ -210,16 +210,17 @@ const displayError = computed(() => props.error || localError.value)
       <p class="locked-desc">输入主密码以解锁密码库并重新加载私钥。</p>
 
       <form class="unlock-form" @submit.prevent="unlock">
-        <div class="form-group">
+        <div class="md-field">
           <input
             id="unlock-password"
             v-model="unlockPassword"
-            class="input"
+            class="md-input"
             type="password"
-            placeholder="输入主密码"
+            placeholder=" "
             required
             autocomplete="current-password"
           />
+          <label class="md-floating-label" for="unlock-password">主密码</label>
         </div>
         <button type="submit" class="btn btn-primary unlock-btn" :disabled="unlocking || !unlockPassword">
           <span v-if="unlocking" class="btn-spinner"></span>
@@ -230,7 +231,7 @@ const displayError = computed(() => props.error || localError.value)
       <!-- 锁定状态下显示登出按钮 -->
       <div class="locked-actions">
         <button class="btn btn-ghost logout-btn" @click="logout">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-svg-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-icon">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" y1="12" x2="9" y2="12"/>
@@ -242,12 +243,12 @@ const displayError = computed(() => props.error || localError.value)
 
     <!-- 正常运行 -->
     <template v-else>
-      <!-- Socket 信息 -->
+      <!-- Socket 信息 - Material Design Card -->
       <div class="info-card" v-if="state?.socketPath">
         <div class="info-row">
           <span class="info-label">Socket 路径</span>
-          <button class="copy-btn" @click="copySocketPath" title="复制 export 命令">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="copy-svg-icon">
+          <button class="icon-btn" @click="copySocketPath" title="复制 export 命令">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
             </svg>
@@ -268,7 +269,7 @@ const displayError = computed(() => props.error || localError.value)
             <div class="key-item-main">
               <div class="key-item-left">
                 <!-- Star icon -->
-                <svg v-if="key.favorite" class="favorite-svg-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <svg v-if="key.favorite" class="favorite-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none">
                   <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                 </svg>
                 <span class="key-name">{{ key.name }}</span>
@@ -277,8 +278,8 @@ const displayError = computed(() => props.error || localError.value)
             </div>
             <div class="key-item-actions">
               <!-- 复制公钥 -->
-              <button class="action-icon-btn" @click="copyToClipboard(key.publicKey, '公钥')" title="复制公钥">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="action-svg-icon">
+              <button class="icon-btn" @click="copyToClipboard(key.publicKey, '公钥')" title="复制公钥">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                   <polyline points="14 2 14 8 20 8"/>
                   <line x1="16" y1="13" x2="8" y2="13"/>
@@ -286,15 +287,15 @@ const displayError = computed(() => props.error || localError.value)
                 </svg>
               </button>
               <!-- 复制指纹 -->
-              <button class="action-icon-btn" @click="copyToClipboard(key.fingerprint, '指纹')" title="复制指纹">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="action-svg-icon">
+              <button class="icon-btn" @click="copyToClipboard(key.fingerprint, '指纹')" title="复制指纹">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                   <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
                 </svg>
               </button>
               <!-- 复制私钥 -->
-              <button class="action-icon-btn" @click="copyToClipboard(key.privateKey, '私钥')" title="复制私钥">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="action-svg-icon">
+              <button class="icon-btn" @click="copyToClipboard(key.privateKey, '私钥')" title="复制私钥">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
                   <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
                 </svg>
               </button>
@@ -309,7 +310,7 @@ const displayError = computed(() => props.error || localError.value)
       <!-- 锁定按钮区 -->
       <div class="lock-actions">
         <button class="btn btn-ghost lock-btn" @click="lock">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-svg-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-icon">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
@@ -318,39 +319,39 @@ const displayError = computed(() => props.error || localError.value)
       </div>
     </template>
 
-    <!-- 签名确认对话框 -->
+    <!-- 签名确认对话框 - Material Design Dialog -->
     <Teleport to="body">
       <div v-if="signDialogVisible" class="dialog-overlay" @click.self="denySign">
         <div class="dialog-card">
           <div class="dialog-header">
-            <svg class="dialog-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="dialog-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
             <h3 class="dialog-title">签名请求</h3>
           </div>
 
           <div class="dialog-body" v-if="signRequest">
-            <div class="dialog-info-row">
+            <div class="dialog-row">
               <span class="dialog-label">密钥名称</span>
               <span class="dialog-value">{{ signRequest.keyName }}</span>
             </div>
-            <div class="dialog-info-row">
+            <div class="dialog-row">
               <span class="dialog-label">指纹</span>
-              <span class="dialog-value monospace">{{ signRequest.fingerprint }}</span>
+              <span class="dialog-value mono">{{ signRequest.fingerprint }}</span>
             </div>
-            <div class="dialog-info-row" v-if="signRequest.namespace">
+            <div class="dialog-row" v-if="signRequest.namespace">
               <span class="dialog-label">用途</span>
               <span class="dialog-value">{{ signRequest.namespace }}</span>
             </div>
-            <div class="dialog-info-row">
+            <div class="dialog-row">
               <span class="dialog-label">类型</span>
               <span class="dialog-value">{{ signRequest.sigType }}</span>
             </div>
           </div>
 
           <div class="dialog-actions">
-            <button class="btn btn-danger dialog-btn" @click="denySign">拒绝</button>
-            <button class="btn btn-primary dialog-btn" @click="approveSign">允许</button>
+            <button class="btn btn-text btn-dialog" @click="denySign">拒绝</button>
+            <button class="btn btn-primary btn-dialog" @click="approveSign">允许</button>
           </div>
         </div>
       </div>
@@ -365,62 +366,68 @@ const displayError = computed(() => props.error || localError.value)
   height: 100%;
   padding: 16px;
   gap: 12px;
+  background: var(--md-surface);
 }
 
-/* 状态栏 */
-.status-bar {
+/* 状态栏 - Material Design Card */
+.status-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  border: 1px solid var(--border);
+  padding: 14px 16px;
+  background: var(--md-surface-container);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 1px 3px rgba(0,0,0,0.06);
 }
 
 .status-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
-.status-svg-icon {
-  width: 18px;
-  height: 18px;
+.status-icon {
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
-.status-svg-icon.success {
-  color: var(--success);
+.status-icon.success {
+  color: var(--md-tertiary);
 }
-.status-svg-icon.warning {
+.status-icon.warning {
   color: var(--warning);
 }
 
 .key-count {
-  font-size: 12px;
-  color: var(--text-dim);
+  font-size: 13px;
+  color: var(--md-on-surface-variant);
+  font-weight: 500;
 }
 
-/* 错误提示 */
-.error-alert {
+/* 错误 Banner */
+.error-banner {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  background: rgba(243, 139, 168, 0.1);
-  border: 1px solid rgba(243, 139, 168, 0.2);
-  border-radius: 6px;
-  color: var(--danger);
-  font-size: 13px;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--md-error-container);
+  border-radius: 12px;
+  color: var(--md-on-error-container);
+  font-size: 14px;
   line-height: 1.4;
   word-break: break-word;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1);
 }
 
-.alert-svg-icon {
-  width: 16px;
-  height: 16px;
+.banner-icon {
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
   margin-top: 1px;
+}
+
+.banner-text {
+  flex: 1;
 }
 
 /* 锁定区域 */
@@ -429,104 +436,174 @@ const displayError = computed(() => props.error || localError.value)
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 32px 24px 24px;
-  gap: 10px;
+  padding: 36px 24px 24px;
+  gap: 12px;
 }
 
-.locked-svg-icon {
-  width: 48px;
-  height: 48px;
+.locked-icon {
+  width: 56px;
+  height: 56px;
   color: var(--warning);
+  padding: 8px;
+  background: rgba(232, 160, 0, 0.12);
+  border-radius: 16px;
 }
 
 .locked-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--md-on-surface);
+  letter-spacing: 0;
 }
 
 .locked-desc {
-  font-size: 13px;
-  color: var(--text-dim);
+  font-size: 14px;
+  color: var(--md-on-surface-variant);
   text-align: center;
   max-width: 280px;
+  line-height: 1.5;
 }
 
 .unlock-form {
   width: 100%;
-  max-width: 300px;
+  max-width: 320px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 20px;
+  margin-top: 12px;
+}
+
+/* Material Design 填充输入框 */
+.md-field {
+  position: relative;
+}
+
+.md-input {
+  width: 100%;
+  padding: 20px 12px 6px;
+  background: var(--md-surface-container-high);
+  border: none;
+  border-bottom: 2px solid var(--md-on-surface-variant);
+  border-radius: 4px 4px 0 0;
+  color: var(--md-on-surface);
+  font-size: 16px;
+  outline: none;
+  transition: border-color 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.2s;
+  caret-color: var(--md-primary);
+  font-family: inherit;
+}
+
+.md-input:focus {
+  border-bottom-color: var(--md-primary);
+  background: var(--md-surface-container);
+}
+
+/* 浮动标签 */
+.md-floating-label {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 16px;
+  color: var(--md-on-surface-variant);
+  pointer-events: none;
+  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+  background: transparent;
+  padding: 0 4px;
+}
+
+.md-input:focus + .md-floating-label,
+.md-input:not(:placeholder-shown) + .md-floating-label {
+  top: 8px;
+  transform: translateY(0);
+  font-size: 12px;
+}
+
+.md-input:focus + .md-floating-label {
+  color: var(--md-primary);
+}
+
+.md-input:not(:focus):not(:placeholder-shown) + .md-floating-label {
+  color: var(--md-on-surface-variant);
 }
 
 .unlock-btn {
   width: 100%;
-  height: 38px;
-  font-weight: 600;
+  height: 44px;
+  font-weight: 500;
+  border-radius: 22px;
+  letter-spacing: 0.5px;
 }
 
 /* 锁定状态下的登出按钮 */
 .locked-actions {
-  margin-top: 12px;
+  margin-top: 16px;
 }
 
 .locked-actions .logout-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 16px;
-  font-size: 13px;
+  gap: 8px;
+  padding: 8px 20px;
+  font-size: 14px;
 }
 
-/* 信息卡片 */
+/* 信息卡片 - Material Design Card */
 .info-card {
-  padding: 10px 14px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  border: 1px solid var(--border);
+  padding: 14px 16px;
+  background: var(--md-surface-container);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 1px 3px rgba(0,0,0,0.06);
 }
 
 .info-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .info-label {
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--md-on-surface-variant);
   font-weight: 500;
+  letter-spacing: 0.5px;
 }
 
-.copy-btn {
+/* Material Design 图标按钮 */
+.icon-btn {
   background: none;
   border: none;
   cursor: pointer;
-  padding: 2px;
-  opacity: 0.5;
-  transition: opacity 0.2s;
-  display: flex;
+  padding: 6px;
+  border-radius: 50%;
+  transition: background 0.2s;
+  display: inline-flex;
   align-items: center;
-}
-.copy-btn:hover {
-  opacity: 1;
+  justify-content: center;
 }
 
-.copy-svg-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--text-secondary);
+.icon-btn:hover {
+  background: rgba(26, 115, 232, 0.08);
+}
+
+.icon-svg {
+  width: 18px;
+  height: 18px;
+  color: var(--md-on-surface-variant);
+}
+
+.icon-btn:hover .icon-svg {
+  color: var(--md-primary);
 }
 
 .info-value {
   display: block;
-  font-size: 12px;
-  color: var(--accent);
-  font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
+  font-size: 13px;
+  color: var(--md-primary);
+  font-family: 'Roboto Mono', 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
   word-break: break-all;
+  line-height: 1.4;
 }
 
 /* 密钥列表 */
@@ -538,11 +615,11 @@ const displayError = computed(() => props.error || localError.value)
 
 .section-title {
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 8px;
+  letter-spacing: 1px;
+  margin-bottom: 10px;
 }
 
 .keys-list {
@@ -552,11 +629,15 @@ const displayError = computed(() => props.error || localError.value)
 }
 
 .key-item {
-  padding: 8px 12px;
-  background: var(--bg-secondary);
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  transition: background 0.15s;
+  padding: 12px 14px;
+  background: var(--md-surface-container);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  transition: box-shadow 0.2s, background 0.15s;
+}
+
+.key-item:hover {
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
 }
 
 .key-item-main {
@@ -568,29 +649,30 @@ const displayError = computed(() => props.error || localError.value)
 .key-item-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
-.favorite-svg-icon {
-  width: 14px;
-  height: 14px;
+.favorite-icon {
+  width: 16px;
+  height: 16px;
   color: var(--warning);
   flex-shrink: 0;
 }
 
 .key-name {
-  font-size: 13px;
-  color: var(--text-primary);
+  font-size: 14px;
+  color: var(--md-on-surface);
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .key-fp {
-  font-size: 11px;
-  color: var(--text-dim);
-  font-family: monospace;
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+  font-family: 'Roboto Mono', monospace;
   flex-shrink: 0;
   margin-left: 8px;
 }
@@ -598,107 +680,98 @@ const displayError = computed(() => props.error || localError.value)
 .key-item-actions {
   display: flex;
   gap: 2px;
-  margin-top: 6px;
+  margin-top: 8px;
   justify-content: flex-end;
 }
 
-.action-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  cursor: pointer;
-  padding: 3px 5px;
-  transition: all 0.15s;
-}
-.action-icon-btn:hover {
-  background: var(--bg-surface);
-  border-color: var(--border);
-}
-
-.action-svg-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--text-dim);
-}
-.action-icon-btn:hover .action-svg-icon {
-  color: var(--accent);
-}
-
 .keys-empty {
-  padding: 20px;
+  padding: 28px;
   text-align: center;
-  color: var(--text-dim);
-  font-size: 13px;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
 }
 
 /* 锁定按钮区 */
 .lock-actions {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  border-top: 1px solid var(--md-outline-variant);
 }
 
 .lock-btn {
   width: 100%;
-  height: 36px;
+  height: 40px;
+  border-radius: 20px;
 }
 
-.btn-svg-icon {
-  width: 16px;
-  height: 16px;
+.btn-icon {
+  width: 18px;
+  height: 18px;
 }
 
-/* 签名确认对话框 */
+/* 签名确认对话框 - Material Design Dialog */
 .dialog-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(4px);
+  animation: fadeIn 0.2s;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .dialog-card {
   width: 90%;
-  max-width: 360px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  max-width: 380px;
+  background: var(--md-surface);
+  border-radius: 28px;
+  padding: 24px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.25), 0 2px 8px rgba(0, 0, 0, 0.1);
+  animation: slideUp 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes slideUp {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }
 
 .dialog-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
+  gap: 14px;
+  margin-bottom: 20px;
 }
 
-.dialog-svg-icon {
-  width: 24px;
-  height: 24px;
+.dialog-icon {
+  width: 28px;
+  height: 28px;
   color: var(--warning);
+  padding: 4px;
+  background: rgba(232, 160, 0, 0.12);
+  border-radius: 8px;
 }
 
 .dialog-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--md-on-surface);
 }
 
 .dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 20px;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 0 4px;
 }
 
-.dialog-info-row {
+.dialog-row {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -706,19 +779,21 @@ const displayError = computed(() => props.error || localError.value)
 
 .dialog-label {
   font-size: 11px;
-  color: var(--text-dim);
+  color: var(--md-on-surface-variant);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  font-weight: 500;
 }
 
 .dialog-value {
-  font-size: 13px;
-  color: var(--text-primary);
+  font-size: 14px;
+  color: var(--md-on-surface);
+  line-height: 1.4;
 }
 
-.dialog-value.monospace {
-  font-family: 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
-  font-size: 11px;
+.dialog-value.mono {
+  font-family: 'Roboto Mono', 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
+  font-size: 12px;
   word-break: break-all;
 }
 
@@ -728,19 +803,34 @@ const displayError = computed(() => props.error || localError.value)
   justify-content: flex-end;
 }
 
-.dialog-btn {
+/* Material Design Text Button */
+.btn-text {
+  background: transparent;
+  color: var(--md-primary);
+  border: none;
+  border-radius: 20px;
+}
+
+.btn-text:hover {
+  background: rgba(26, 115, 232, 0.08);
+}
+
+.btn-dialog {
   min-width: 80px;
-  height: 36px;
+  height: 40px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
 }
 
 .btn-spinner {
   display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(0,0,0,0.2);
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid rgba(255,255,255,0.3);
   border-top-color: currentColor;
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 @keyframes spin {
