@@ -56,16 +56,13 @@ func NewApp(version string) *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 
-	// 初始化托盘
+	// 初始化托盘（托盘仅保留：显示窗口、锁定/解锁、退出）
 	a.tray = systray.NewTrayManager()
 	a.tray.SetCallbacks(
 		a.trayLock,
 		a.trayUnlock,
 		a.trayShow,
-		a.trayLogout,
-		a.trayRefresh,
 		a.trayQuit,
-		a.trayRemember,
 	)
 	a.trayStart, a.trayEnd = a.tray.Init()
 	a.trayStart()
@@ -286,7 +283,6 @@ func (a *App) SetRemember(remember bool) *AppState {
 	if a.agent != nil {
 		a.agent.SetRememberAllow(remember)
 	}
-	a.tray.UpdateRememberState(remember)
 	return a.GetState()
 }
 
@@ -508,6 +504,19 @@ func buildAppMenu(app *App) *menu.Menu {
 	fileMenu := appMenu.AddSubmenu("文件")
 	fileMenu.AddText("锁定密码库", keys.CmdOrCtrl("l"), func(_ *menu.CallbackData) {
 		app.trayLock()
+	})
+	fileMenu.AddSeparator()
+	fileMenu.AddText("记住授权", nil, func(_ *menu.CallbackData) {
+		newVal := !app.remember
+		app.SetRemember(newVal)
+		wailsRuntime.EventsEmit(app.ctx, "state-changed", app.GetState())
+	})
+	fileMenu.AddText("刷新密钥列表", keys.CmdOrCtrl("r"), func(_ *menu.CallbackData) {
+		app.trayRefresh()
+	})
+	fileMenu.AddSeparator()
+	fileMenu.AddText("登出", nil, func(_ *menu.CallbackData) {
+		app.trayLogout()
 	})
 	fileMenu.AddSeparator()
 	fileMenu.AddText("退出", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {

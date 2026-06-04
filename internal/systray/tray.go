@@ -7,24 +7,19 @@ import (
 )
 
 // TrayManager 系统托盘管理器
+// 托盘菜单仅保留：显示窗口、锁定/解锁、退出
+// 登出、刷新、记住授权等功能放在应用文件菜单中
 type TrayManager struct {
-	mLock     *systray.MenuItem
-	mUnlock   *systray.MenuItem
-	mRemember *systray.MenuItem
-	mLogout   *systray.MenuItem
-	mRefresh  *systray.MenuItem
-	mQuit     *systray.MenuItem
-	locked    bool
-	remember  bool
+	mLock   *systray.MenuItem
+	mUnlock *systray.MenuItem
+	mQuit   *systray.MenuItem
+	locked  bool
 
 	// Callbacks
-	onLock     func()
-	onUnlock   func()
-	onShow     func()
-	onLogout   func()
-	onRefresh  func()
-	onQuit     func()
-	onRemember func(bool)
+	onLock   func()
+	onUnlock func()
+	onShow   func()
+	onQuit   func()
 }
 
 // NewTrayManager 创建托盘管理器
@@ -37,18 +32,12 @@ func (t *TrayManager) SetCallbacks(
 	onLock func(),
 	onUnlock func(),
 	onShow func(),
-	onLogout func(),
-	onRefresh func(),
 	onQuit func(),
-	onRemember func(bool),
 ) {
 	t.onLock = onLock
 	t.onUnlock = onUnlock
 	t.onShow = onShow
-	t.onLogout = onLogout
-	t.onRefresh = onRefresh
 	t.onQuit = onQuit
-	t.onRemember = onRemember
 }
 
 // Init 初始化系统托盘，返回 start 和 end 函数
@@ -58,7 +47,6 @@ func (t *TrayManager) Init() (start func(), end func()) {
 
 func (t *TrayManager) onReady() {
 	systray.SetIcon(iconBytes)
-	systray.SetTitle("bw-lite")
 	systray.SetTooltip("bw-lite SSH Agent")
 
 	// 显示窗口
@@ -69,17 +57,6 @@ func (t *TrayManager) onReady() {
 	// 锁定 / 解锁（互斥显示）
 	t.mLock = systray.AddMenuItem("锁定密码库", "锁定密码库")
 	t.mUnlock = systray.AddMenuItem("解锁密码库", "解锁密码库")
-
-	systray.AddSeparator()
-
-	// 记住授权（checkbox）
-	t.mRemember = systray.AddMenuItemCheckbox("记住授权", "允许过一次后自动签名", false)
-
-	systray.AddSeparator()
-
-	// 登出 & 刷新
-	t.mLogout = systray.AddMenuItem("登出", "登出当前账号")
-	t.mRefresh = systray.AddMenuItem("刷新", "刷新密钥列表")
 
 	systray.AddSeparator()
 
@@ -106,24 +83,6 @@ func (t *TrayManager) onReady() {
 			case <-t.mUnlock.ClickedCh:
 				if t.onUnlock != nil {
 					t.onUnlock()
-				}
-			case <-t.mRemember.ClickedCh:
-				newVal := !t.mRemember.Checked()
-				if newVal {
-					t.mRemember.Check()
-				} else {
-					t.mRemember.Uncheck()
-				}
-				if t.onRemember != nil {
-					t.onRemember(newVal)
-				}
-			case <-t.mLogout.ClickedCh:
-				if t.onLogout != nil {
-					t.onLogout()
-				}
-			case <-t.mRefresh.ClickedCh:
-				if t.onRefresh != nil {
-					t.onRefresh()
 				}
 			case <-t.mQuit.ClickedCh:
 				if t.onQuit != nil {
@@ -153,29 +112,12 @@ func (t *TrayManager) UpdateLockState(locked bool) {
 	logger.Debug("托盘锁定状态更新: locked=%v", locked)
 }
 
-// UpdateRememberState 更新记住授权状态
-func (t *TrayManager) UpdateRememberState(remember bool) {
-	t.remember = remember
-	if remember {
-		t.mRemember.Check()
-	} else {
-		t.mRemember.Uncheck()
-	}
-}
-
-// SetLoggedIn 设置登录状态（未登录时禁用部分菜单）
+// SetLoggedIn 设置登录状态（未登录时禁用锁定/解锁菜单）
 func (t *TrayManager) SetLoggedIn(loggedIn bool) {
 	if !loggedIn {
 		t.mLock.Disable()
 		t.mUnlock.Disable()
-		t.mRemember.Disable()
-		t.mLogout.Disable()
-		t.mRefresh.Disable()
 	} else {
-		t.mRefresh.Enable()
-		t.mLogout.Enable()
-		t.mRemember.Enable()
-		// lock/unlock enabled based on state
 		t.UpdateLockState(t.locked)
 	}
 }
