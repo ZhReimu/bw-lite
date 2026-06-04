@@ -1,62 +1,62 @@
 version: '3'
 
 vars:
+  APP_NAME: "bw-lite"
+  BIN_DIR: "bin"
   VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
-  ARTIFACT: bw-lite
-  WAILS_BIN_DIR: build/bin
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
 
 tasks:
-  default:
-    desc: 构建项目（当前平台）
-    deps: [build]
+  build:
+    summary: 构建当前平台
+    cmds:
+      - task: "{{OS}}:build"
+
+  build:all:
+    summary: 构建所有平台
+    deps:
+      - task: common:build:frontend
+        vars:
+          BUILD_FLAGS: "-trimpath -ldflags=\"-s -w -X main.Version={{.VERSION}}\""
+    cmds:
+      - task: windows:build
+        vars:
+          ARCH: amd64
+      - task: darwin:build
+        vars:
+          ARCH: amd64
+      - task: linux:build
+        vars:
+          ARCH: amd64
+
+  package:
+    summary: 打包生产构建
+    cmds:
+      - task: "{{OS}}:package"
+
+  run:
+    summary: 运行应用
+    cmds:
+      - task: "{{OS}}:run"
+
+  dev:
+    summary: 启动开发模式（热重载）
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
   deps:
-    desc: 下载并整理 Go 模块依赖
+    summary: 下载并整理 Go 模块依赖
     cmds:
       - go mod download
       - go mod tidy
-
-  frontend-install:
-    desc: 安装前端依赖
-    dir: frontend
-    cmds:
-      - npm install
-
-  build-all:
-    desc: 构建所有平台（Wails 交叉编译）
-    deps: [deps, frontend-install]
-    cmds:
-      - for:
-          matrix:
-            PLATFORM: [windows/amd64, windows/arm64, darwin/amd64, darwin/arm64, linux/amd64, linux/arm64]
-        task: build-cross
-        vars:
-          PLATFORM: '{{.ITEM.PLATFORM}}'
-
-  build-cross:
-    internal: true
-    env:
-      CGO_ENABLED: '1'
-    cmds:
-      - wails build -trimpath -platform {{.PLATFORM}} -ldflags "-s -w -X main.Version={{.VERSION}}" -o {{.ARTIFACT}}-{{replaceAll .PLATFORM "/" "-"}}{{if hasPrefix .PLATFORM "windows"}}.exe{{end}}
-
-  build:
-    desc: 构建当前平台（Wails 构建）
-    deps: [deps, frontend-install]
-    env:
-      CGO_ENABLED: '1'
-    cmds:
-      - wails build -trimpath -ldflags "-s -w -X main.Version={{.VERSION}}"
-
-  clean:
-    desc: 清理构建产物
-    cmds:
-      - go clean
-      - cmd: rm -rf {{.WAILS_BIN_DIR}}
-        platforms: [linux, darwin]
-      - cmd: cmd /c "if exist {{.WAILS_BIN_DIR}} rd /s /q {{.WAILS_BIN_DIR}}"
-        platforms: [windows]
 
   test:
     desc: 运行测试
@@ -85,7 +85,11 @@ tasks:
       - task: vet
       - task: modernize
 
-  dev:
-    desc: 启动开发模式（热重载）
+  clean:
+    desc: 清理构建产物
     cmds:
-      - wails dev
+      - go clean
+      - cmd: rm -rf {{.BIN_DIR}}
+        platforms: [linux, darwin]
+      - cmd: cmd /c "if exist {{.BIN_DIR}} rd /s /q {{.BIN_DIR}}"
+        platforms: [windows]

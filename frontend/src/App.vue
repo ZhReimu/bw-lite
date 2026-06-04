@@ -2,15 +2,8 @@
 import { ref, onMounted } from 'vue'
 import LoginView from './views/LoginView.vue'
 import MainView from './views/MainView.vue'
-import {
-  GetSavedSession,
-  GetState,
-  Login,
-  LoadKeys,
-  StartAgent,
-  SetVerbose,
-} from '../wailsjs/go/main/App'
-import { EventsOn, EventsOff } from '../wailsjs/runtime/runtime'
+import { App } from '../bindings/bw-lite'
+import { Events } from '@wailsio/runtime'
 
 const state = ref<any>(null)
 const loading = ref(true)
@@ -21,7 +14,7 @@ const verbose = ref(false)
 async function handleLogin(req: { serverURL: string; email: string; password: string }) {
   error.value = ''
   try {
-    const resp = await Login(req)
+    const resp = await App.Login(req)
     if (resp.success) {
       await afterLogin()
     } else if (resp.needs2FA) {
@@ -37,12 +30,12 @@ async function handleLogin(req: { serverURL: string; email: string; password: st
 // 登录成功后加载密钥并启动 Agent
 async function afterLogin() {
   try {
-    state.value = await LoadKeys()
+    state.value = await App.LoadKeys()
     if (state.value.keyCount === 0) {
       error.value = 'Vault 中没有 SSH Key 类型的条目'
       return
     }
-    state.value = await StartAgent()
+    state.value = await App.StartAgent()
   } catch (e: any) {
     error.value = e.message || '加载密钥失败'
   }
@@ -51,7 +44,7 @@ async function afterLogin() {
 // 状态刷新
 async function refreshState() {
   try {
-    state.value = await GetState()
+    state.value = await App.GetState()
   } catch (e: any) {
     console.error('刷新状态失败', e)
   }
@@ -60,14 +53,14 @@ async function refreshState() {
 // 切换调试日志
 async function toggleVerbose() {
   verbose.value = !verbose.value
-  await SetVerbose(verbose.value)
+  await App.SetVerbose(verbose.value)
 }
 
 // 从 tray 或 backend 事件更新状态
-function onStateChanged(newState: any) {
-  state.value = newState
+function onStateChanged(event: any) {
+  state.value = event.data
   // 如果登出，清除 error
-  if (!newState?.loggedIn) {
+  if (!event.data?.loggedIn) {
     error.value = ''
   }
 }
@@ -75,10 +68,10 @@ function onStateChanged(newState: any) {
 onMounted(async () => {
   try {
     // 监听后端事件（tray 菜单操作）
-    EventsOn('state-changed', onStateChanged)
+    Events.On('state-changed', onStateChanged)
 
     // 检查是否有保存的登录配置
-    const saved = await GetSavedSession()
+    const saved = await App.GetSavedSession()
     if (saved && saved.serverURL && saved.email) {
       state.value = {
         loggedIn: false,
@@ -87,7 +80,7 @@ onMounted(async () => {
       }
     }
     // 尝试获取当前状态
-    const current = await GetState()
+    const current = await App.GetState()
     if (current.loggedIn) {
       state.value = current
     }

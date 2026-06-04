@@ -1,13 +1,7 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import {
-  GetState,
-  LockVault,
-  UnlockVault,
-  SetRemember,
-  RespondSignRequest,
-} from '../../wailsjs/go/main/App'
-import { EventsOn, EventsOff } from '../../wailsjs/runtime/runtime'
+import { App } from '../../bindings/bw-lite'
+import { Events } from '@wailsio/runtime'
 
 const props = defineProps<{
   state: any
@@ -27,6 +21,9 @@ const unlockPassword = ref('')
 const signDialogVisible = ref(false)
 const signRequest = ref<any>(null)
 
+// 事件取消函数
+const unsubs: (() => void)[] = []
+
 const statusText = computed(() => {
   if (!props.state?.loggedIn) return '未登录'
   if (props.state?.locked) return '已锁定'
@@ -40,7 +37,7 @@ const statusBadge = computed(() => {
 
 async function refresh() {
   try {
-    const s = await GetState()
+    const s = await App.GetState()
     emit('update:state', s)
   } catch (e: any) {
     localError.value = e.message
@@ -49,7 +46,7 @@ async function refresh() {
 
 async function lock() {
   try {
-    const s = await LockVault()
+    const s = await App.LockVault()
     emit('update:state', s)
     localError.value = ''
   } catch (e: any) {
@@ -61,7 +58,7 @@ async function unlock() {
   if (!unlockPassword.value) return
   unlocking.value = true
   try {
-    const s = await UnlockVault({ password: unlockPassword.value })
+    const s = await App.UnlockVault({ password: unlockPassword.value })
     emit('update:state', s)
     localError.value = ''
     unlockPassword.value = ''
@@ -74,7 +71,7 @@ async function unlock() {
 
 async function toggleRemember() {
   try {
-    const s = await SetRemember(!props.state?.remember)
+    const s = await App.SetRemember(!props.state?.remember)
     emit('update:state', s)
   } catch (e: any) {
     localError.value = e.message
@@ -96,7 +93,7 @@ function copySocketPath() {
 // 签名确认对话框
 async function approveSign() {
   try {
-    await RespondSignRequest(true)
+    await App.RespondSignRequest(true)
   } catch (e: any) {
     console.error('RespondSignRequest error', e)
   }
@@ -106,7 +103,7 @@ async function approveSign() {
 
 async function denySign() {
   try {
-    await RespondSignRequest(false)
+    await App.RespondSignRequest(false)
   } catch (e: any) {
     console.error('RespondSignRequest error', e)
   }
@@ -115,9 +112,9 @@ async function denySign() {
 }
 
 // 事件监听
-function onSignRequest(data: string) {
+function onSignRequest(event: any) {
   try {
-    signRequest.value = JSON.parse(data)
+    signRequest.value = JSON.parse(event.data)
     signDialogVisible.value = true
   } catch (e) {
     console.error('Parse sign request error', e)
@@ -129,8 +126,8 @@ function onSignRequestDone() {
   signRequest.value = null
 }
 
-function onStateChange(state: any) {
-  emit('update:state', state)
+function onStateChange(event: any) {
+  emit('update:state', event.data)
 }
 
 function onRequestUnlock() {
@@ -140,24 +137,22 @@ function onRequestUnlock() {
   }, 200)
 }
 
-function onUnlockError(msg: string) {
-  localError.value = msg
+function onUnlockError(event: any) {
+  localError.value = event.data
 }
 
 onMounted(() => {
-  EventsOn('sign-request', onSignRequest)
-  EventsOn('sign-request-done', onSignRequestDone)
-  EventsOn('state-changed', onStateChange)
-  EventsOn('request-unlock', onRequestUnlock)
-  EventsOn('unlock-error', onUnlockError)
+  unsubs.push(Events.On('sign-request', onSignRequest))
+  unsubs.push(Events.On('sign-request-done', onSignRequestDone))
+  unsubs.push(Events.On('state-changed', onStateChange))
+  unsubs.push(Events.On('request-unlock', onRequestUnlock))
+  unsubs.push(Events.On('unlock-error', onUnlockError))
 })
 
 onUnmounted(() => {
-  EventsOff('sign-request')
-  EventsOff('sign-request-done')
-  EventsOff('state-changed')
-  EventsOff('request-unlock')
-  EventsOff('unlock-error')
+  for (const unsub of unsubs) {
+    unsub()
+  }
 })
 
 const displayError = computed(() => props.error || localError.value)

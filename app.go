@@ -12,24 +12,19 @@ import (
 	"bw-lite/internal/logger"
 	"bw-lite/internal/session"
 	"bw-lite/internal/sshagent"
-	"bw-lite/internal/systray"
 	"bw-lite/internal/vault"
 
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
-	"github.com/wailsapp/wails/v2/pkg/menu"
-	"github.com/wailsapp/wails/v2/pkg/menu/keys"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// App Wails 应用结构
+// App Wails v3 服务结构
 type App struct {
-	ctx        context.Context
-	vault      *vault.Client
-	agent      *sshagent.BwAgent
-	sessMgr    *session.Manager
-	tray       *systray.TrayManager
-	trayStart  func()
-	trayEnd    func()
+	app     *application.App
+	window  *application.WebviewWindow
+	vault   *vault.Client
+	agent   *sshagent.BwAgent
+	sessMgr *session.Manager
+
 	socketPath string
 	locked     bool
 	remember   bool
@@ -52,27 +47,29 @@ func NewApp(version string) *App {
 	}
 }
 
-// startup Wails 启动回调
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-
-	// 初始化托盘（托盘仅保留：显示窗口、锁定/解锁、退出）
-	a.tray = systray.NewTrayManager()
-	a.tray.SetCallbacks(
-		a.trayLock,
-		a.trayUnlock,
-		a.trayShow,
-		a.trayQuit,
-	)
-	a.trayStart, a.trayEnd = a.tray.Init()
-	a.trayStart()
+// SetApp 设置 Wails 应用引用
+func (a *App) SetApp(app *application.App) {
+	a.app = app
 }
 
-// shutdown Wails 关闭回调
-func (a *App) shutdown(ctx context.Context) {
-	if a.trayEnd != nil {
-		a.trayEnd()
+// SetWindow 设置主窗口引用
+func (a *App) SetWindow(window *application.WebviewWindow) {
+	a.window = window
+}
+
+// ServiceStartup Wails v3 服务启动回调
+func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+	logger.Info("bw-lite 服务启动")
+	return nil
+}
+
+// ServiceShutdown Wails v3 服务关闭回调
+func (a *App) ServiceShutdown() error {
+	if a.socketPath != "" {
+		sshagent.CleanupSocket(a.socketPath)
 	}
+	logger.Info("bw-lite 服务关闭")
+	return nil
 }
 
 // --- 前端绑定方法 ---
@@ -183,8 +180,8 @@ func (a *App) LoadKeys() *AppState {
 	}
 
 	a.locked = false
-	a.tray.SetLoggedIn(true)
-	a.tray.UpdateLockState(false)
+	a.emitTrayUpdate("lock-state", false)
+	a.emitTrayUpdate("logged-in", true)
 	return a.GetState()
 }
 
@@ -221,7 +218,7 @@ func (a *App) LockVault() *AppState {
 			a.vault.ClearSensitiveData()
 		}
 
-		a.tray.UpdateLockState(true)
+		a.emitTrayUpdate("lock-state", true)
 	}
 	return a.GetState()
 }
@@ -253,7 +250,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) *AppState {
 	err := client.Login(email, req.Password)
 	if err != nil {
 		// 登录失败，通知前端
-		wailsRuntime.EventsEmit(a.ctx, "unlock-error", err.Error())
+		a.app.Event.Emit("unlock-error", err.Error())
 		return a.GetState()
 	}
 
@@ -266,12 +263,12 @@ func (a *App) UnlockVault(req UnlockVaultRequest) *AppState {
 	a.agent.SetConfirmFunc(a.confirmSign)
 
 	if err := a.agent.LoadKeys(); err != nil {
-		wailsRuntime.EventsEmit(a.ctx, "unlock-error", fmt.Sprintf("加载密钥失败: %v", err))
+		a.app.Event.Emit("unlock-error", fmt.Sprintf("加载密钥失败: %v", err))
 		return a.GetState()
 	}
 
 	a.locked = false
-	a.tray.UpdateLockState(false)
+	a.emitTrayUpdate("lock-state", false)
 	a.completeLogin()
 
 	return a.GetState()
@@ -334,7 +331,7 @@ func (a *App) Logout() *AppState {
 	a.locked = false
 	a.socketPath = ""
 	a.remember = false
-	a.tray.SetLoggedIn(false)
+	a.emitTrayUpdate("logged-in", false)
 	return a.GetState()
 }
 
@@ -358,25 +355,20 @@ func (a *App) QuitApp() {
 	if a.socketPath != "" {
 		sshagent.CleanupSocket(a.socketPath)
 	}
-	if a.trayEnd != nil {
-		a.trayEnd()
-	}
-	if a.ctx != nil {
-		wailsRuntime.Quit(a.ctx)
-	}
+	a.app.Quit()
 }
 
 // ShowWindow 显示窗口
 func (a *App) ShowWindow() {
-	if a.ctx != nil {
-		wailsRuntime.WindowShow(a.ctx)
+	if a.window != nil {
+		a.window.Show()
 	}
 }
 
 // HideWindow 隐藏窗口
 func (a *App) HideWindow() {
-	if a.ctx != nil {
-		wailsRuntime.WindowHide(a.ctx)
+	if a.window != nil {
+		a.window.Hide()
 	}
 }
 
@@ -405,7 +397,7 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	a.signMu.Unlock()
 
 	// 1. 将窗口弹出至前台
-	wailsRuntime.WindowShow(a.ctx)
+	a.window.Show()
 
 	// 2. 发送事件给前端显示确认对话框
 	reqJSON, _ := json.Marshal(map[string]string{
@@ -414,58 +406,26 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 		"sigType":     req.SigType,
 		"namespace":   req.Namespace,
 	})
-	wailsRuntime.EventsEmit(a.ctx, "sign-request", string(reqJSON))
+	a.app.Event.Emit("sign-request", string(reqJSON))
 
 	// 3. 等待用户回应
 	result := <-a.signResult
 
 	// 4. 通知前端关闭对话框
-	wailsRuntime.EventsEmit(a.ctx, "sign-request-done")
+	a.app.Event.Emit("sign-request-done")
 
 	return result
 }
 
-// --- 托盘回调 ---
-
-func (a *App) trayLock() {
-	state := a.LockVault()
-	wailsRuntime.EventsEmit(a.ctx, "state-changed", state)
-}
-
-func (a *App) trayUnlock() {
-	// 解锁需要主密码，弹出窗口让用户输入
-	wailsRuntime.WindowShow(a.ctx)
-	wailsRuntime.EventsEmit(a.ctx, "request-unlock")
-}
-
-func (a *App) trayShow() {
-	wailsRuntime.WindowShow(a.ctx)
-}
-
-func (a *App) trayLogout() {
-	state := a.Logout()
-	wailsRuntime.EventsEmit(a.ctx, "state-changed", state)
-}
-
-func (a *App) trayRefresh() {
-	state := a.GetState()
-	wailsRuntime.EventsEmit(a.ctx, "state-changed", state)
-}
-
-func (a *App) trayQuit() {
-	a.QuitApp()
-}
-
-func (a *App) trayRemember(val bool) {
-	a.remember = val
-	if a.agent != nil {
-		a.agent.SetRememberAllow(val)
-	}
-	state := a.GetState()
-	wailsRuntime.EventsEmit(a.ctx, "state-changed", state)
-}
-
 // --- 内部方法 ---
+
+// emitTrayUpdate 通过事件通知前端和托盘更新状态
+func (a *App) emitTrayUpdate(event string, data ...interface{}) {
+	// 托盘状态更新通过自定义事件通知
+	if a.app != nil {
+		a.app.Event.Emit("tray-"+event, data...)
+	}
+}
 
 // completeLogin 登录成功后的处理
 func (a *App) completeLogin() {
@@ -495,46 +455,4 @@ func extract2FAMessage(err error) string {
 		return "需要二步验证"
 	}
 	return msg
-}
-
-// buildAppMenu 构建应用菜单
-func buildAppMenu(app *App) *menu.Menu {
-	appMenu := menu.NewMenu()
-
-	fileMenu := appMenu.AddSubmenu("文件")
-	fileMenu.AddText("锁定密码库", keys.CmdOrCtrl("l"), func(_ *menu.CallbackData) {
-		app.trayLock()
-	})
-	fileMenu.AddSeparator()
-	fileMenu.AddText("记住授权", nil, func(_ *menu.CallbackData) {
-		newVal := !app.remember
-		app.SetRemember(newVal)
-		wailsRuntime.EventsEmit(app.ctx, "state-changed", app.GetState())
-	})
-	fileMenu.AddText("刷新密钥列表", keys.CmdOrCtrl("r"), func(_ *menu.CallbackData) {
-		app.trayRefresh()
-	})
-	fileMenu.AddSeparator()
-	fileMenu.AddText("登出", nil, func(_ *menu.CallbackData) {
-		app.trayLogout()
-	})
-	fileMenu.AddSeparator()
-	fileMenu.AddText("退出", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
-		app.QuitApp()
-	})
-
-	if runtime.GOOS == "darwin" {
-		appMenu.Append(menu.EditMenu())
-	}
-
-	helpMenu := appMenu.AddSubmenu("帮助")
-	helpMenu.AddText("关于", nil, func(_ *menu.CallbackData) {
-		wailsRuntime.MessageDialog(app.ctx, wailsRuntime.MessageDialogOptions{
-			Type:    wailsRuntime.InfoDialog,
-			Title:   "关于 bw-lite",
-			Message: fmt.Sprintf("bw-lite %s\n轻量级 Bitwarden SSH Agent", app.version),
-		})
-	})
-
-	return appMenu
 }

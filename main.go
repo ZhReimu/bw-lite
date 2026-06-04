@@ -4,11 +4,8 @@ import (
 	"embed"
 	"os"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -25,46 +22,55 @@ func main() {
 		}
 	}
 
-	app := NewApp(Version)
-	app.SetVerbose(verbose)
+	// 创建 App 服务实例
+	appService := NewApp(Version)
+	appService.SetVerbose(verbose)
 
-	err := wails.Run(&options.App{
-		Title:     "bw-lite",
-		Width:     420,
-		Height:    600,
-		MinWidth:  360,
-		MinHeight: 500,
-		AssetServer: &assetserver.Options{
-			Assets: assets,
+	// 创建 Wails v3 应用
+	app := application.New(application.Options{
+		Name:        "bw-lite",
+		Description: "轻量级 Bitwarden SSH Agent",
+		Services: []application.Service{
+			application.NewService(appService),
 		},
-		BackgroundColour:         &options.RGBA{R: 239, G: 241, B: 245, A: 255},
-		OnStartup:                app.startup,
-		OnShutdown:               app.shutdown,
-		Menu:                     buildAppMenu(app),
-		HideWindowOnClose:        true,
-		WindowStartState:         options.Normal,
-		EnableDefaultContextMenu: false,
-		Windows: &windows.Options{
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
-			DisableWindowIcon:    false,
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
 		},
-		Mac: &mac.Options{
-			TitleBar: &mac.TitleBar{
-				HideTitle:            false,
-				HideTitleBar:         false,
-				FullSizeContent:      false,
-				UseToolbar:           false,
-				HideToolbarSeparator: false,
-			},
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
-		},
-		Bind: []any{
-			app,
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 
+	// 创建主窗口
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "bw-lite",
+		Width:            420,
+		Height:           600,
+		MinWidth:         360,
+		MinHeight:        500,
+		BackgroundColour: application.NewRGB(239, 241, 245),
+		URL:              "/",
+		Hidden:           false,
+	})
+
+	// 将窗口引用传给 App 服务
+	appService.SetApp(app)
+	appService.SetWindow(window)
+
+	// 构建菜单
+	buildAppMenu(app, appService)
+
+	// 构建系统托盘
+	buildSystemTray(app, appService, window)
+
+	// 窗口关闭时隐藏而非退出
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		e.Cancel()
+		window.Hide()
+	})
+
+	// 运行应用
+	err := app.Run()
 	if err != nil {
 		println("Error:", err.Error())
 	}

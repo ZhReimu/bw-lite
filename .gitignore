@@ -6,4 +6,6 @@ frontend/dist
 *.zip
 .env
 bw-lite
+bw-lite.exe
+bin/
 frontend/package.json.md5

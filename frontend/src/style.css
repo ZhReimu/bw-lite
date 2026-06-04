@@ -8,8 +8,3 @@ html, body {
 #app {
   height: 100%;
 }
-
-/* Wails drag region */
-.wails-drag {
-  --wails-draggable: drag;
-}
