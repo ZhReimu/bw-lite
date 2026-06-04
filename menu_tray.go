@@ -123,7 +123,7 @@ func createWindow(app *application.App, appService *App) *application.WebviewWin
                 Height:           600,
                 MinWidth:         360,
                 MinHeight:        500,
-                BackgroundColour: application.NewRGB(253, 248, 245),
+                BackgroundColour: application.NewRGB(255, 255, 255),
                 URL:              "/",
                 Hidden:           false,
         })

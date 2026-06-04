@@ -142,7 +142,7 @@ function handleError(msg: string) {
 
 <style>
 :root {
-  /* Material Design 3 配色方案 */
+  /* Material Design 3 亮白色主题 */
   --md-primary: #1a73e8;
   --md-on-primary: #ffffff;
   --md-primary-container: #d3e3fd;
@@ -156,19 +156,19 @@ function handleError(msg: string) {
   --md-on-error: #ffffff;
   --md-error-container: #f9dedc;
   --md-on-error-container: #410e0b;
-  --md-surface: #fdf8f5;
-  --md-surface-dim: #f4f0ec;
-  --md-surface-container: #ede9e5;
-  --md-surface-container-low: #f4f0ec;
-  --md-surface-container-high: #e7e3df;
-  --md-surface-container-highest: #e1ddd9;
-  --md-on-surface: #1c1b1f;
-  --md-on-surface-variant: #49454f;
-  --md-outline: #79747e;
-  --md-outline-variant: #cac4d0;
-  --md-inverse-surface: #313033;
-  --md-inverse-on-surface: #f4eff4;
-  --md-shadow: rgba(0, 0, 0, 0.15);
+  --md-surface: #ffffff;
+  --md-surface-dim: #f8f9fa;
+  --md-surface-container: #f1f3f4;
+  --md-surface-container-low: #f8f9fa;
+  --md-surface-container-high: #e8eaed;
+  --md-surface-container-highest: #dadce0;
+  --md-on-surface: #1f1f1f;
+  --md-on-surface-variant: #444746;
+  --md-outline: #747775;
+  --md-outline-variant: #c4c7c5;
+  --md-inverse-surface: #303133;
+  --md-inverse-on-surface: #f4f4f8;
+  --md-shadow: rgba(0, 0, 0, 0.1);
 
   /* 语义化映射 */
   --bg-primary: var(--md-surface);
