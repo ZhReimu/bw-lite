@@ -69,11 +69,8 @@ func main() {
 	menuRefs := buildAppMenu(app, appService, window)
 	appService.SetMenu(menuRefs)
 
-	// 构建系统托盘
-	trayRefs := buildSystemTray(app, appService, window)
-
-	// 合并托盘菜单引用到主引用
-	appService.menu = trayRefs
+	// 构建系统托盘（将托盘菜单项合并到同一个 menuRefs）
+	buildSystemTrayInto(app, appService, window, menuRefs)
 
 	// 窗口关闭时隐藏而非退出
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

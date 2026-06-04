@@ -19,6 +19,7 @@ type menuRefs struct {
 	mRemember    *application.MenuItem // checkbox 类型
 	mRefreshKeys *application.MenuItem
 	mLogout      *application.MenuItem
+	mQuit        *application.MenuItem // 退出（登录前后都需要）
 
 	// 托盘菜单项
 	mTrayShow   *application.MenuItem
@@ -35,6 +36,7 @@ func buildAppMenu(app *application.App, appService *App, window *application.Web
 
 	fileMenu := menu.AddSubmenu("文件")
 
+	// 以下菜单项仅在登录后可见
 	refs.mLockVault = fileMenu.Add("锁定密码库").
 		SetAccelerator("CmdOrCtrl+l").
 		OnClick(func(ctx *application.Context) {
@@ -42,12 +44,8 @@ func buildAppMenu(app *application.App, appService *App, window *application.Web
 			app.Event.Emit("state-changed", state)
 		})
 
-	fileMenu.AddSeparator()
-
-	// 使用 checkbox 类型，点击时自动切换勾选状态
 	refs.mRemember = fileMenu.AddCheckbox("记住授权", false).
 		OnClick(func(ctx *application.Context) {
-			// checkbox 类型会自动切换 checked 状态
 			newVal := refs.mRemember.Checked()
 			appService.SetRemember(newVal)
 			app.Event.Emit("state-changed", appService.GetState())
@@ -60,17 +58,14 @@ func buildAppMenu(app *application.App, appService *App, window *application.Web
 			app.Event.Emit("state-changed", state)
 		})
 
-	fileMenu.AddSeparator()
-
 	refs.mLogout = fileMenu.Add("登出").
 		OnClick(func(ctx *application.Context) {
 			state := appService.Logout()
 			app.Event.Emit("state-changed", state)
 		})
 
-	fileMenu.AddSeparator()
-
-	fileMenu.Add("退出").
+	// 退出始终可见
+	refs.mQuit = fileMenu.Add("退出").
 		SetAccelerator("CmdOrCtrl+q").
 		OnClick(func(ctx *application.Context) {
 			appService.QuitApp()
@@ -95,7 +90,7 @@ func buildAppMenu(app *application.App, appService *App, window *application.Web
 	// macOS 的菜单是全局的，SetMenu 是 no-op
 	window.SetMenu(menu)
 
-	// 初始状态：未登录，隐藏登录后才能用的菜单项
+	// 初始状态：未登录，隐藏登录后才能用的菜单项（退出始终可见）
 	refs.setLoggedIn(false)
 
 	return refs
@@ -138,10 +133,8 @@ func createWindow(app *application.App, appService *App) *application.WebviewWin
 	return newWindow
 }
 
-// buildSystemTray 构建系统托盘
-func buildSystemTray(app *application.App, appService *App, window *application.WebviewWindow) *menuRefs {
-	refs := &menuRefs{}
-
+// buildSystemTrayInto 构建系统托盘，将托盘菜单项合并到已有的 menuRefs
+func buildSystemTrayInto(app *application.App, appService *App, window *application.WebviewWindow, refs *menuRefs) {
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIconBytes)
 	tray.SetTooltip("bw-lite SSH Agent")
@@ -259,6 +252,4 @@ func buildSystemTray(app *application.App, appService *App, window *application.
 		}
 		// 登录时锁定/解锁状态由 tray-lock-state 事件处理
 	})
-
-	return refs
 }
