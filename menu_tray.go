@@ -139,7 +139,13 @@ func (r *menuRefs) setLightweight(lightweight bool) {
 
 func registerMainWindowClosingHook(window *application.WebviewWindow, appService *App) {
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if appService.forceClose || appService.closingForLightweight {
+		if appService.forceClose {
+			return // 允许真正关闭
+		}
+		if appService.consumeLightweightCloseWindow(window) {
+			if appService.window == window {
+				appService.window = nil
+			}
 			return // 允许真正关闭
 		}
 		e.Cancel()

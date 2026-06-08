@@ -27,14 +27,15 @@ type App struct {
 	sessMgr *session.Manager
 	menu    *menuRefs
 
-	socketPath            string
-	locked                bool
-	remember              bool
-	verbose               bool
-	version               string
-	lightweightMode       bool
-	forceClose            bool // 标记真正退出（而非隐藏到托盘）
-	closingForLightweight bool // 标记轻量模式主动关闭窗口
+	socketPath              string
+	locked                  bool
+	remember                bool
+	verbose                 bool
+	version                 string
+	lightweightMode         bool
+	forceClose              bool // 标记真正退出（而非隐藏到托盘）
+	lightweightCloseMu      sync.Mutex
+	lightweightCloseWindows map[*application.WebviewWindow]struct{}
 
 	// 签名确认相关
 	signMu      sync.Mutex
@@ -83,10 +84,28 @@ func (a *App) EnterLightweightMode() {
 	}
 
 	window := a.window
-	a.closingForLightweight = true
+	a.lightweightCloseMu.Lock()
+	if a.lightweightCloseWindows == nil {
+		a.lightweightCloseWindows = make(map[*application.WebviewWindow]struct{})
+	}
+	a.lightweightCloseWindows[window] = struct{}{}
+	a.lightweightCloseMu.Unlock()
+
 	window.Close()
-	a.closingForLightweight = false
-	a.window = nil
+	if a.window == window {
+		a.window = nil
+	}
+}
+
+func (a *App) consumeLightweightCloseWindow(window *application.WebviewWindow) bool {
+	a.lightweightCloseMu.Lock()
+	defer a.lightweightCloseMu.Unlock()
+
+	if _, ok := a.lightweightCloseWindows[window]; !ok {
+		return false
+	}
+	delete(a.lightweightCloseWindows, window)
+	return true
 }
 
 // ServiceStartup Wails v3 服务启动回调
