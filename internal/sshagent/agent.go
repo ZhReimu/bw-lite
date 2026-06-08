@@ -220,18 +220,30 @@ func (a *BwAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error) {
 
 // SignWithFlags 带标志的签名
 func (a *BwAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-
 	fingerprint := ssh.FingerprintSHA256(key)
 
+	a.mu.RLock()
 	entry, ok := a.keys[fingerprint]
 	if !ok {
+		a.mu.RUnlock()
 		return nil, fmt.Errorf("未找到密钥: %s", fingerprint)
 	}
 
-	if entry.PrivateKey == nil {
-		return nil, fmt.Errorf("密钥已锁定: %s（请先解锁 Vault）", entry.Name)
+	keyName := entry.Name
+	signer := entry.PrivateKey
+	rememberAllow := a.rememberAllow
+	isAutoApproved := a.autoApproved[fingerprint]
+	confirmFunc := a.confirmFunc
+	a.mu.RUnlock()
+
+	if signer == nil {
+		return nil, fmt.Errorf("密钥已锁定: %s（请先解锁 Vault）", keyName)
+	}
+
+	// 检查是否可以自动允许（remember-allow 模式下，已允许过的密钥自动通过）
+	if rememberAllow && isAutoApproved {
+		logger.Info("自动允许签名（已记住授权）: %s (%s)", keyName, fingerprint)
+		return a.performSign(signer, data, flags)
 	}
 
 	// 检测 SSHSIG（git commit 签名等）
@@ -245,39 +257,50 @@ func (a *BwAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Sign
 		}
 	}
 
-	// 检查是否可以自动允许（remember-allow 模式下，已允许过的密钥自动通过）
-	if a.rememberAllow && a.autoApproved[fingerprint] {
-		logger.Info("自动允许签名（已记住授权）: %s (%s)", entry.Name, fingerprint)
-		return a.performSign(entry, data, flags)
-	}
-
 	// 调用确认回调
 	req := SignRequest{
-		KeyName:     entry.Name,
+		KeyName:     keyName,
 		Fingerprint: fingerprint,
 		SigType:     sigType,
 		Namespace:   namespace,
 	}
 
-	if a.confirmFunc != nil {
-		if !a.confirmFunc(req) {
+	if confirmFunc != nil {
+		if !confirmFunc(req) {
 			return nil, fmt.Errorf("用户拒绝签名")
 		}
 	}
 
-	// 记住授权（remember-allow 模式下，用户允许后自动记住该密钥）
-	if a.rememberAllow {
-		a.autoApproved[fingerprint] = true
-		logger.Info("已记住密钥授权: %s (%s)", entry.Name, fingerprint)
+	a.mu.Lock()
+	entry, ok = a.keys[fingerprint]
+	if !ok {
+		a.mu.Unlock()
+		return nil, fmt.Errorf("未找到密钥: %s", fingerprint)
 	}
 
-	return a.performSign(entry, data, flags)
+	keyName = entry.Name
+	signer = entry.PrivateKey
+	rememberAllow = a.rememberAllow
+	if signer == nil {
+		a.mu.Unlock()
+		return nil, fmt.Errorf("密钥已锁定: %s（请先解锁 Vault）", keyName)
+	}
+
+	if rememberAllow {
+		a.autoApproved[fingerprint] = true
+	}
+	a.mu.Unlock()
+
+	// 记住授权（remember-allow 模式下，用户允许后自动记住该密钥）
+	if rememberAllow {
+		logger.Info("已记住密钥授权: %s (%s)", keyName, fingerprint)
+	}
+
+	return a.performSign(signer, data, flags)
 }
 
 // performSign 执行实际签名操作
-func (a *BwAgent) performSign(entry *KeyEntry, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
-	signer := entry.PrivateKey
-
+func (a *BwAgent) performSign(signer ssh.Signer, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
 	if flags != 0 {
 		algoSigner, ok := signer.(ssh.AlgorithmSigner)
 		if ok {
