@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { App } from '../../bindings/bw-lite/internal/app/index.js'
 import { Events } from '@wailsio/runtime'
 
@@ -16,6 +16,10 @@ const emit = defineEmits<{
 const localError = ref('')
 const unlocking = ref(false)
 const unlockPassword = ref('')
+const activeKey = ref<any>(null)
+const menuPosition = ref({ top: 0, left: 0 })
+const keyMenuRef = ref<HTMLElement | null>(null)
+const keyMenuOffset = 8
 
 // 签名确认对话框
 const signDialogVisible = ref(false)
@@ -94,6 +98,56 @@ function copyToClipboard(text: string, label: string) {
   })
 }
 
+function placeKeyMenu(triggerRect: DOMRect) {
+  const viewportPadding = 8
+  const menuWidth = keyMenuRef.value?.offsetWidth || 176
+  const menuHeight = keyMenuRef.value?.offsetHeight || 132
+  let left = triggerRect.right + keyMenuOffset
+  let top = triggerRect.top
+
+  if (left + menuWidth + viewportPadding > window.innerWidth) {
+    left = triggerRect.left - menuWidth - keyMenuOffset
+  }
+  if (left < viewportPadding) {
+    left = Math.max(viewportPadding, window.innerWidth - menuWidth - viewportPadding)
+  }
+  if (top + menuHeight + viewportPadding > window.innerHeight) {
+    top = window.innerHeight - menuHeight - viewportPadding
+  }
+  if (top < viewportPadding) {
+    top = viewportPadding
+  }
+
+  menuPosition.value = { top, left }
+}
+
+async function openKeyMenu(event: MouseEvent, key: any) {
+  event.preventDefault()
+  event.stopPropagation()
+
+  const trigger = event.currentTarget as HTMLElement | null
+  if (!trigger) return
+
+  const triggerRect = trigger.getBoundingClientRect()
+  activeKey.value = key
+  placeKeyMenu(triggerRect)
+  await nextTick()
+  placeKeyMenu(triggerRect)
+}
+
+function closeKeyMenu() {
+  activeKey.value = null
+}
+
+function copyKeyValue(text: string, label: string) {
+  copyToClipboard(text, label)
+  closeKeyMenu()
+}
+
+function dismissKeyMenu() {
+  closeKeyMenu()
+}
+
 function copySocketPath() {
   if (props.state?.socketPath) {
     copyToClipboard(`export SSH_AUTH_SOCK=${props.state.socketPath}`, 'Socket')
@@ -124,6 +178,7 @@ async function denySign() {
 // 事件监听
 function onSignRequest(event: any) {
   try {
+    closeKeyMenu()
     signRequest.value = JSON.parse(event.data)
     signDialogVisible.value = true
   } catch (e) {
@@ -137,6 +192,7 @@ function onSignRequestDone() {
 }
 
 function onStateChange(event: any) {
+  closeKeyMenu()
   emit('update:state', event.data)
 }
 
@@ -157,12 +213,18 @@ onMounted(() => {
   unsubs.push(Events.On('state-changed', onStateChange))
   unsubs.push(Events.On('request-unlock', onRequestUnlock))
   unsubs.push(Events.On('unlock-error', onUnlockError))
+  document.addEventListener('click', dismissKeyMenu)
+  window.addEventListener('scroll', dismissKeyMenu, true)
+  window.addEventListener('resize', dismissKeyMenu)
 })
 
 onUnmounted(() => {
   for (const unsub of unsubs) {
     unsub()
   }
+  document.removeEventListener('click', dismissKeyMenu)
+  window.removeEventListener('scroll', dismissKeyMenu, true)
+  window.removeEventListener('resize', dismissKeyMenu)
 })
 
 const displayError = computed(() => props.error || localError.value)
@@ -265,38 +327,35 @@ const displayError = computed(() => props.error || localError.value)
             v-for="key in state.keys"
             :key="key.fingerprint"
             class="key-item"
+            :class="{ active: activeKey?.fingerprint === key.fingerprint }"
+            @click="openKeyMenu($event, key)"
+            @contextmenu="openKeyMenu($event, key)"
           >
-            <div class="key-item-main">
-              <div class="key-item-left">
-                <!-- Star icon -->
-                <svg v-if="key.favorite" class="favorite-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <div class="key-icon-box" aria-hidden="true">
+              <svg class="key-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78z"/>
+                <path d="M12 12l4.5-4.5"/>
+                <path d="M17 7l3 3"/>
+                <path d="M19 4l2 2"/>
+              </svg>
+            </div>
+
+            <div class="key-info">
+              <div class="key-name-row">
+                <span class="key-name">{{ key.name }}</span>
+                <svg v-if="key.favorite" class="favorite-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-label="收藏">
                   <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                 </svg>
-                <span class="key-name">{{ key.name }}</span>
               </div>
-              <span class="key-fp">{{ key.fingerprint.substring(0, 20) }}...</span>
+              <span class="key-fp">{{ key.fingerprint }}</span>
             </div>
+
             <div class="key-item-actions">
-              <!-- 复制公钥 -->
-              <button class="icon-btn" @click="copyToClipboard(key.publicKey, '公钥')" title="复制公钥">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                  <polyline points="14 2 14 8 20 8"/>
-                  <line x1="16" y1="13" x2="8" y2="13"/>
-                  <line x1="16" y1="17" x2="8" y2="17"/>
-                </svg>
-              </button>
-              <!-- 复制指纹 -->
-              <button class="icon-btn" @click="copyToClipboard(key.fingerprint, '指纹')" title="复制指纹">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                </svg>
-              </button>
-              <!-- 复制私钥 -->
-              <button class="icon-btn" @click="copyToClipboard(key.privateKey, '私钥')" title="复制私钥">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
-                  <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+              <button class="key-menu-trigger" @click="openKeyMenu($event, key)" title="更多操作" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="menu-trigger-icon">
+                  <circle cx="12" cy="5" r="1"/>
+                  <circle cx="12" cy="12" r="1"/>
+                  <circle cx="12" cy="19" r="1"/>
                 </svg>
               </button>
             </div>
@@ -307,6 +366,42 @@ const displayError = computed(() => props.error || localError.value)
         </div>
       </div>
     </template>
+
+    <Teleport to="body">
+      <div
+        v-if="activeKey"
+        ref="keyMenuRef"
+        class="key-actions-menu"
+        :style="{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }"
+        @click.stop
+      >
+        <button class="menu-item" type="button" @click="copyKeyValue(activeKey.publicKey, '公钥')">
+          <svg class="menu-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+          <span>复制公钥</span>
+        </button>
+        <button class="menu-item" type="button" @click="copyKeyValue(activeKey.fingerprint, '指纹')">
+          <svg class="menu-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          <span>复制指纹</span>
+        </button>
+        <button class="menu-item" type="button" @click="copyKeyValue(activeKey.privateKey, '私钥')">
+          <svg class="menu-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78z"/>
+            <path d="M12 12l4.5-4.5"/>
+            <path d="M17 7l3 3"/>
+            <path d="M19 4l2 2"/>
+          </svg>
+          <span>复制私钥</span>
+        </button>
+      </div>
+    </Teleport>
 
     <!-- 签名确认对话框 - Material Design Dialog -->
     <Teleport to="body">
@@ -600,6 +695,10 @@ const displayError = computed(() => props.error || localError.value)
   flex: 1;
   overflow-y: auto;
   min-height: 0;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding-bottom: 8px;
 }
 
 .section-title {
@@ -614,37 +713,68 @@ const displayError = computed(() => props.error || localError.value)
 .keys-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  overflow: hidden;
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 8px;
 }
 
 .key-item {
-  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 12px;
   background: var(--md-surface-container);
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.06);
-  transition: box-shadow 0.2s, background 0.15s;
+  border-bottom: 1px solid var(--md-outline-variant);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.key-item:hover {
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
+.key-item:last-child {
+  border-bottom: none;
 }
 
-.key-item-main {
+.key-item:hover,
+.key-item.active {
+  background: var(--md-surface-container-high);
+}
+
+.key-icon-box {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--md-surface-container-low);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 6px;
+  color: var(--md-primary);
 }
 
-.key-item-left {
+.key-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.key-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.key-name-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
 .favorite-icon {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   color: var(--warning);
   flex-shrink: 0;
 }
@@ -652,29 +782,62 @@ const displayError = computed(() => props.error || localError.value)
 .key-name {
   font-size: 14px;
   color: var(--md-on-surface);
-  font-weight: 400;
+  font-weight: 500;
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .key-fp {
-  font-size: 12px;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
   color: var(--md-on-surface-variant);
-  font-family: 'Roboto Mono', monospace;
-  flex-shrink: 0;
-  margin-left: 8px;
+  font-family: 'Roboto Mono', 'SFMono-Regular', 'Cascadia Code', 'Menlo', monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .key-item-actions {
   display: flex;
-  gap: 2px;
-  margin-top: 8px;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
+}
+
+.key-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--md-on-surface-variant);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.key-menu-trigger:hover,
+.key-item.active .key-menu-trigger {
+  color: var(--md-primary);
+  background: rgba(26, 115, 232, 0.08);
+  border-color: var(--md-outline-variant);
+}
+
+.menu-trigger-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .keys-empty {
-  padding: 28px;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 32px 16px;
   text-align: center;
   color: var(--md-on-surface-variant);
   font-size: 14px;
@@ -683,6 +846,59 @@ const displayError = computed(() => props.error || localError.value)
 .btn-icon {
   width: 18px;
   height: 18px;
+}
+
+.key-actions-menu {
+  position: fixed;
+  z-index: 1100;
+  width: 176px;
+  padding: 6px;
+  background: var(--md-surface);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  color: var(--md-on-surface);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.menu-item:hover {
+  background: var(--md-surface-container);
+}
+
+.menu-item.danger {
+  color: #fca5a5;
+}
+
+.menu-item.danger:hover {
+  background: rgba(127, 29, 29, 0.35);
+  color: #fecaca;
+}
+
+.menu-item-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--md-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.menu-item:hover .menu-item-icon {
+  color: var(--md-primary);
 }
 
 /* 签名确认对话框 - Material Design Dialog */
