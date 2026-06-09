@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -127,6 +128,17 @@ func (a *App) ServiceShutdown() error {
 
 // LoginRequest 登录请求
 type LoginRequest struct {
+	ServerURL           string `json:"serverURL"`
+	Email               string `json:"email"`
+	Password            string `json:"password"`
+	TwoFactorProvider   int    `json:"twoFactorProvider,omitempty"`
+	TwoFactorToken      string `json:"twoFactorToken,omitempty"`
+	RememberTwoFactor   bool   `json:"rememberTwoFactor,omitempty"`
+	HasTwoFactorRequest bool   `json:"hasTwoFactorRequest,omitempty"`
+}
+
+// SendTwoFactorEmailRequest 发送邮箱二步验证码请求
+type SendTwoFactorEmailRequest struct {
 	ServerURL string `json:"serverURL"`
 	Email     string `json:"email"`
 	Password  string `json:"password"`
@@ -134,9 +146,18 @@ type LoginRequest struct {
 
 // LoginResponse 登录响应
 type LoginResponse struct {
-	Success  bool   `json:"success"`
-	Error    string `json:"error,omitempty"`
-	Needs2FA bool   `json:"needs2FA,omitempty"`
+	Success                  bool                `json:"success"`
+	Error                    string              `json:"error,omitempty"`
+	Needs2FA                 bool                `json:"needs2FA,omitempty"`
+	TwoFactorProviders       []TwoFactorProvider `json:"twoFactorProviders,omitempty"`
+	DefaultTwoFactorProvider int                 `json:"defaultTwoFactorProvider,omitempty"`
+}
+
+// TwoFactorProvider 二步验证方式信息
+type TwoFactorProvider struct {
+	ID           int    `json:"id"`
+	Name         string `json:"name"`
+	SupportsCode bool   `json:"supportsCode"`
 }
 
 // KeyInfo SSH Key 信息（前端展示用）
@@ -203,15 +224,20 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
 	}
 
-	err := client.Login(req.Email, req.Password)
+	var err error
+	if req.HasTwoFactorRequest || strings.TrimSpace(req.TwoFactorToken) != "" {
+		err = client.LoginWithTwoFactor(req.Email, req.Password, vault.TwoFactorAuth{
+			Provider: req.TwoFactorProvider,
+			Token:    req.TwoFactorToken,
+			Remember: req.RememberTwoFactor,
+		})
+	} else {
+		err = client.Login(req.Email, req.Password)
+	}
 	if err != nil {
-		if is2FAError(err) {
-			a.vault = client
-			return LoginResponse{
-				Success:  false,
-				Needs2FA: true,
-				Error:    extract2FAMessage(err),
-			}
+		var challenge *vault.TwoFactorChallengeError
+		if errors.As(err, &challenge) {
+			return twoFactorLoginResponse(challenge)
 		}
 		return LoginResponse{
 			Success: false,
@@ -223,6 +249,33 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	a.completeLogin()
 	a.emitMenuUpdate(true)
 	return LoginResponse{Success: true}
+}
+
+func twoFactorLoginResponse(challenge *vault.TwoFactorChallengeError) LoginResponse {
+	providers := make([]TwoFactorProvider, len(challenge.Providers))
+	for i, provider := range challenge.Providers {
+		providers[i] = TwoFactorProvider{
+			ID:           provider.ID,
+			Name:         provider.Name,
+			SupportsCode: provider.SupportsCode,
+		}
+	}
+	return LoginResponse{
+		Success:                  false,
+		Needs2FA:                 true,
+		Error:                    challenge.Error(),
+		TwoFactorProviders:       providers,
+		DefaultTwoFactorProvider: challenge.DefaultProvider(),
+	}
+}
+
+// SendTwoFactorEmail 发送邮箱二步验证码
+func (a *App) SendTwoFactorEmail(req SendTwoFactorEmailRequest) error {
+	if req.ServerURL == "" || req.Email == "" || req.Password == "" {
+		return fmt.Errorf("服务器地址、邮箱和密码不能为空")
+	}
+	client := vault.NewClient(req.ServerURL)
+	return client.SendTwoFactorEmailLogin(req.Email, req.Password)
 }
 
 // LoadKeys 加载 SSH Key
@@ -586,24 +639,6 @@ func (a *App) completeLogin() {
 	if err := a.sessMgr.Save(sess); err != nil {
 		logger.Debug("保存登录配置失败: %v", err)
 	}
-}
-
-// is2FAError 检查是否需要二步验证
-func is2FAError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "Two factor required") || strings.Contains(msg, "TwoFactorProviders")
-}
-
-// extract2FAMessage 提取二步验证提示消息
-func extract2FAMessage(err error) string {
-	msg := err.Error()
-	if found := strings.Contains(msg, "{"); found {
-		return "需要二步验证"
-	}
-	return msg
 }
 
 // extractErrorMessage 从错误信息中提取用户友好的消息

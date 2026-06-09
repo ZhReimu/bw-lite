@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,46 @@ var twoFactorProviderName = map[int]string{
 	5: "记住设备",
 	6: "组织 Duo",
 	7: "WebAuthn",
+}
+
+// TwoFactorProvider 二步验证方式信息
+type TwoFactorProvider struct {
+	ID           int    `json:"id"`
+	Name         string `json:"name"`
+	SupportsCode bool   `json:"supportsCode"`
+}
+
+// TwoFactorAuth 二步验证登录参数
+type TwoFactorAuth struct {
+	Provider int
+	Token    string
+	Remember bool
+}
+
+// TwoFactorChallengeError 表示登录需要二步验证
+type TwoFactorChallengeError struct {
+	Providers []TwoFactorProvider
+	Message   string
+}
+
+func (e *TwoFactorChallengeError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "需要二步验证"
+}
+
+// DefaultProvider 返回首个支持验证码输入的 provider；没有时返回首个 provider。
+func (e *TwoFactorChallengeError) DefaultProvider() int {
+	for _, provider := range e.Providers {
+		if provider.SupportsCode {
+			return provider.ID
+		}
+	}
+	if len(e.Providers) > 0 {
+		return e.Providers[0].ID
+	}
+	return TwoFactorProviderAuthenticator
 }
 
 // Client Vaultwarden API 客户端
@@ -92,6 +133,36 @@ type twoFactorError struct {
 
 // Login 登录 Vaultwarden
 func (c *Client) Login(email, password string) error {
+	return c.login(email, password, nil)
+}
+
+// LoginWithTwoFactor 使用二步验证码登录 Vaultwarden
+func (c *Client) LoginWithTwoFactor(email, password string, auth TwoFactorAuth) error {
+	return c.login(email, password, &auth)
+}
+
+// SendTwoFactorEmailLogin 发送登录用邮箱二步验证码
+func (c *Client) SendTwoFactorEmailLogin(email, password string) error {
+	email, _, masterHash, err := c.preparePasswordLogin(email, password)
+	if err != nil {
+		return err
+	}
+
+	req := struct {
+		Email              string `json:"email"`
+		MasterPasswordHash string `json:"masterPasswordHash"`
+	}{
+		Email:              email,
+		MasterPasswordHash: masterHash,
+	}
+
+	if err := c.doJSONRequest("POST", "/api/two-factor/send-email-login", req, nil, nil); err != nil {
+		return fmt.Errorf("发送邮箱验证码失败: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) preparePasswordLogin(email, password string) (string, []byte, string, error) {
 	// Bitwarden 要求邮箱 trim + toLowerCase 作为 KDF 盐
 	email = strings.TrimSpace(strings.ToLower(email))
 	c.email = email
@@ -100,7 +171,7 @@ func (c *Client) Login(email, password string) error {
 	preloginReq := preloginRequest{Email: email}
 	preloginResp := &preloginResponse{}
 	if err := c.doJSONRequest("POST", "/api/accounts/prelogin", preloginReq, nil, preloginResp); err != nil {
-		return fmt.Errorf("prelogin 失败: %w", err)
+		return "", nil, "", fmt.Errorf("prelogin 失败: %w", err)
 	}
 
 	c.kdfType = preloginResp.KdfType
@@ -119,13 +190,21 @@ func (c *Client) Login(email, password string) error {
 	case 1:
 		masterKey = crypto.DeriveMasterKeyArgon2(password, email, c.kdfMem, uint32(c.kdfIter), c.kdfPara)
 	default:
-		return fmt.Errorf("不支持的 KDF 类型: %d", c.kdfType)
+		return "", nil, "", fmt.Errorf("不支持的 KDF 类型: %d", c.kdfType)
 	}
 
 	logger.Debug("[login] 主密钥(hex): %s", hex.EncodeToString(masterKey))
 
 	// 3. 派生主密码哈希（API 认证用）
 	masterHash := crypto.DeriveMasterPasswordHash(masterKey, password)
+	return email, masterKey, masterHash, nil
+}
+
+func (c *Client) login(email, password string, auth *TwoFactorAuth) error {
+	email, masterKey, masterHash, err := c.preparePasswordLogin(email, password)
+	if err != nil {
+		return err
+	}
 
 	// 4. 登录请求（OAuth2 标准要求 application/x-www-form-urlencoded）
 	loginData := url.Values{}
@@ -138,20 +217,33 @@ func (c *Client) Login(email, password string) error {
 	loginData.Set("deviceName", "bw-lite")
 	loginData.Set("deviceIdentifier", "bw-lite-ssh-agent")
 
-	// 如果有保存的 2FA 记住令牌，使用 twoFactorProvider=5 + twoFactorToken 方式跳过 2FA
-	// 参考 Vaultwarden 源码: TwoFactorType::Remember = 5
-	// 当 twoFactorProvider=5 且 twoFactorToken 匹配设备记录时，跳过 2FA
-	if c.twoFactorRememberToken != "" {
+	if auth != nil {
+		token := strings.TrimSpace(auth.Token)
+		if token == "" {
+			return fmt.Errorf("二步验证码不能为空")
+		}
+		loginData.Set("twoFactorProvider", strconv.Itoa(auth.Provider))
+		loginData.Set("twoFactorToken", token)
+		if auth.Remember {
+			loginData.Set("twoFactorRemember", "1")
+		} else {
+			loginData.Set("twoFactorRemember", "0")
+		}
+		logger.Debug("[login] 附带 2FA 验证码（provider=%d, remember=%v）", auth.Provider, auth.Remember)
+	} else if c.twoFactorRememberToken != "" {
+		// 如果有保存的 2FA 记住令牌，使用 twoFactorProvider=5 + twoFactorToken 方式跳过 2FA
+		// 参考 Vaultwarden 源码: TwoFactorType::Remember = 5
+		// 当 twoFactorProvider=5 且 twoFactorToken 匹配设备记录时，跳过 2FA
 		loginData.Set("twoFactorProvider", strconv.Itoa(TwoFactorProviderRemember))
 		loginData.Set("twoFactorToken", c.twoFactorRememberToken)
 		logger.Debug("[login] 附带 2FA 记住令牌（provider=5, token=%s...）", safePrefix(c.twoFactorRememberToken, 20))
 	}
 
 	loginResp := &loginResponse{}
-	err := c.doFormRequest("/identity/connect/token", loginData, loginResp)
+	err = c.doFormRequest("/identity/connect/token", loginData, loginResp)
 	if err != nil {
 		// 检测是否需要二步验证
-		if tfErr := c.handleTwoFactor(err, loginData, loginResp); tfErr != nil {
+		if tfErr := c.handleTwoFactor(err); tfErr != nil {
 			return tfErr
 		}
 	}
@@ -221,8 +313,8 @@ func safePrefix(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// handleTwoFactor 处理二步验证流程
-func (c *Client) handleTwoFactor(originalErr error, loginData url.Values, loginResp *loginResponse) error {
+// handleTwoFactor 处理二步验证 challenge
+func (c *Client) handleTwoFactor(originalErr error) error {
 	// 尝试从错误信息中解析二步验证响应
 	errMsg := originalErr.Error()
 	if !strings.Contains(errMsg, "Two factor required") && !strings.Contains(errMsg, "TwoFactorProviders") {
@@ -253,31 +345,52 @@ func (c *Client) handleTwoFactor(originalErr error, loginData url.Values, loginR
 
 	// 显示可用的二步验证方式
 	logger.Info("需要二步验证")
-	var providers []int
+	var providerIDs []int
 	for key := range tfResp.TwoFactorProviders2 {
 		providerID, err := strconv.Atoi(key)
 		if err != nil {
 			continue
 		}
-		name, ok := twoFactorProviderName[providerID]
-		if !ok {
-			name = fmt.Sprintf("未知 (%d)", providerID)
-		}
-		providers = append(providers, providerID)
-		logger.Info("可用验证方式: [%d] %s", providerID, name)
+		providerIDs = append(providerIDs, providerID)
+	}
+	sort.Ints(providerIDs)
+
+	if len(providerIDs) == 0 {
+		return originalErr
 	}
 
-	// 二步验证需要 GUI 输入，当前不支持 CLI 模式下的交互
-	// 返回错误让前端处理
-	providerList := make([]string, 0, len(providers))
-	for _, p := range providers {
-		name, ok := twoFactorProviderName[p]
-		if !ok {
-			name = fmt.Sprintf("未知 (%d)", p)
-		}
-		providerList = append(providerList, name)
+	providers := make([]TwoFactorProvider, 0, len(providerIDs))
+	for _, providerID := range providerIDs {
+		provider := twoFactorProvider(providerID)
+		providers = append(providers, provider)
+		logger.Info("可用验证方式: [%d] %s", provider.ID, provider.Name)
 	}
-	return fmt.Errorf("需要二步验证，可用方式: %v（请在 GUI 中输入验证码）", providerList)
+
+	return &TwoFactorChallengeError{
+		Providers: providers,
+		Message:   "需要二步验证",
+	}
+}
+
+func twoFactorProvider(providerID int) TwoFactorProvider {
+	name, ok := twoFactorProviderName[providerID]
+	if !ok {
+		name = fmt.Sprintf("未知 (%d)", providerID)
+	}
+	return TwoFactorProvider{
+		ID:           providerID,
+		Name:         name,
+		SupportsCode: twoFactorProviderSupportsCode(providerID),
+	}
+}
+
+func twoFactorProviderSupportsCode(providerID int) bool {
+	switch providerID {
+	case TwoFactorProviderAuthenticator, TwoFactorProviderEmail, TwoFactorProviderYubiKey:
+		return true
+	default:
+		return false
+	}
 }
 
 // SyncResponse 同步响应

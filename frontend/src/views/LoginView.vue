@@ -1,15 +1,20 @@
 <script lang="ts" setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { App } from '../../bindings/bw-lite/internal/app/index.js'
 
 const props = defineProps<{
   savedServerURL?: string
   savedEmail?: string
   error?: string
+  twoFactor?: {
+    providers: Array<{ id: number; name: string; supportsCode: boolean }>
+    selectedProvider?: number
+  } | null
 }>()
 
 const emit = defineEmits<{
   login: [req: { serverURL: string; email: string; password: string }]
+  twoFactor: [req: { provider: number; token: string; remember: boolean }]
   logout: []
 }>()
 
@@ -18,6 +23,13 @@ const email = ref('')
 const password = ref('')
 const submitting = ref(false)
 const showPassword = ref(false)
+const twoFactorToken = ref('')
+const twoFactorSubmitting = ref(false)
+const rememberTwoFactor = ref(true)
+const selectedTwoFactorProvider = ref<number | null>(null)
+const emailCodeSending = ref(false)
+const emailCodeSent = ref(false)
+const twoFactorLocalError = ref('')
 
 // 判断是否为输入主密码状态（服务器和邮箱都有保存值）
 const hasSavedSession = ref(false)
@@ -34,6 +46,61 @@ onMounted(() => {
   }
 })
 
+watch(() => props.twoFactor, (challenge) => {
+  twoFactorToken.value = ''
+  twoFactorLocalError.value = ''
+  emailCodeSent.value = false
+  emailCodeSending.value = false
+  const providers = challenge?.providers || []
+  const defaultProvider = providers.find((provider) => provider.id === challenge?.selectedProvider)
+    || providers.find((provider) => provider.supportsCode)
+    || providers[0]
+  selectedTwoFactorProvider.value = defaultProvider?.id ?? null
+  setTimeout(() => {
+    document.getElementById('two-factor-token')?.focus()
+  }, 100)
+  if (defaultProvider?.id === 1) {
+    sendEmailCode()
+  }
+})
+
+watch(selectedTwoFactorProvider, (providerID, oldProviderID) => {
+  twoFactorToken.value = ''
+  twoFactorLocalError.value = ''
+  if (providerID !== oldProviderID && providerID === 1 && !emailCodeSent.value && !emailCodeSending.value) {
+    sendEmailCode()
+  }
+})
+
+function getSelectedProvider() {
+  const providers = props.twoFactor?.providers || []
+  if (selectedTwoFactorProvider.value != null) {
+    return providers.find((provider) => provider.id === selectedTwoFactorProvider.value)
+  }
+  if (props.twoFactor?.selectedProvider != null) {
+    return providers.find((provider) => provider.id === props.twoFactor?.selectedProvider)
+  }
+  return providers.find((provider) => provider.supportsCode) || providers[0]
+}
+
+async function sendEmailCode() {
+  if (!serverURL.value || !email.value || !password.value) return
+  emailCodeSending.value = true
+  twoFactorLocalError.value = ''
+  try {
+    await App.SendTwoFactorEmail({
+      serverURL: serverURL.value,
+      email: email.value,
+      password: password.value,
+    })
+    emailCodeSent.value = true
+  } catch (e: any) {
+    twoFactorLocalError.value = e.message || '发送邮箱验证码失败'
+  } finally {
+    emailCodeSending.value = false
+  }
+}
+
 async function submit() {
   if (!serverURL.value || !email.value || !password.value) return
   submitting.value = true
@@ -44,6 +111,19 @@ async function submit() {
   })
   // 父组件处理完登录后会更新状态，这里延迟重置 submitting
   setTimeout(() => { submitting.value = false }, 2000)
+}
+
+async function submitTwoFactor() {
+  const provider = getSelectedProvider()
+  if (!provider || !provider.supportsCode || !twoFactorToken.value) return
+  selectedTwoFactorProvider.value = provider.id
+  twoFactorSubmitting.value = true
+  emit('twoFactor', {
+    provider: provider.id,
+    token: twoFactorToken.value,
+    remember: rememberTwoFactor.value,
+  })
+  setTimeout(() => { twoFactorSubmitting.value = false }, 2000)
 }
 
 async function handleLogout() {
@@ -95,8 +175,17 @@ async function handleLogout() {
         <span class="banner-text">{{ error }}</span>
       </div>
 
+      <div v-if="twoFactorLocalError" class="error-banner">
+        <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="8" x2="12" y2="12"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        <span class="banner-text">{{ twoFactorLocalError }}</span>
+      </div>
+
       <!-- 登录表单 -->
-      <form class="login-form" @submit.prevent="submit">
+      <form v-if="!twoFactor" class="login-form" @submit.prevent="submit">
         <!-- 服务器地址 - Material Design 填充输入框 -->
         <div class="md-field">
           <input
@@ -167,6 +256,81 @@ async function handleLogout() {
         >
           <span v-if="submitting" class="btn-spinner"></span>
           {{ submitting ? '登录中...' : '登录' }}
+        </button>
+      </form>
+
+      <!-- 二步验证表单 -->
+      <form v-else class="login-form" @submit.prevent="submitTwoFactor">
+        <div class="two-factor-info">
+          <div class="two-factor-title">二步验证</div>
+          <div class="two-factor-desc">输入 Vaultwarden 要求的验证码以完成登录。</div>
+        </div>
+
+        <div v-if="twoFactor.providers.length > 1" class="md-field select-field">
+          <select
+            v-model.number="selectedTwoFactorProvider"
+            class="md-input md-select"
+            required
+          >
+            <option
+              v-for="provider in twoFactor.providers"
+              :key="provider.id"
+              :value="provider.id"
+              :disabled="!provider.supportsCode"
+            >
+              {{ provider.name }}{{ provider.supportsCode ? '' : '（暂不支持）' }}
+            </option>
+          </select>
+          <label class="md-floating-label always-float">验证方式</label>
+        </div>
+
+        <div v-else-if="twoFactor.providers.length === 1" class="provider-chip">
+          {{ twoFactor.providers[0].name }}
+        </div>
+
+        <div v-if="getSelectedProvider()?.supportsCode" class="md-field">
+          <input
+            id="two-factor-token"
+            v-model="twoFactorToken"
+            class="md-input"
+            type="text"
+            inputmode="numeric"
+            placeholder=" "
+            required
+            autocomplete="one-time-code"
+            autofocus
+          />
+          <label class="md-floating-label" for="two-factor-token">验证码</label>
+        </div>
+
+        <div v-if="getSelectedProvider()?.id === 1" class="email-code-row">
+          <span>{{ emailCodeSent ? '验证码已发送到邮箱' : '需要先发送邮箱验证码' }}</span>
+          <button
+            type="button"
+            class="btn btn-text resend-btn"
+            :disabled="emailCodeSending"
+            @click="sendEmailCode"
+          >
+            {{ emailCodeSending ? '发送中...' : (emailCodeSent ? '重新发送' : '发送验证码') }}
+          </button>
+        </div>
+
+        <div v-if="getSelectedProvider() && !getSelectedProvider()?.supportsCode" class="unsupported-provider">
+          当前验证方式需要外部交互，暂不支持在此界面完成。请切换到 TOTP、邮箱验证码或 YubiKey OTP。
+        </div>
+
+        <label class="remember-row">
+          <input v-model="rememberTwoFactor" type="checkbox" />
+          <span>记住此设备，下次登录复用 2FA 令牌</span>
+        </label>
+
+        <button
+          type="submit"
+          class="btn btn-primary login-btn"
+          :disabled="twoFactorSubmitting || !getSelectedProvider()?.supportsCode || !twoFactorToken"
+        >
+          <span v-if="twoFactorSubmitting" class="btn-spinner"></span>
+          {{ twoFactorSubmitting ? '验证中...' : '完成登录' }}
         </button>
       </form>
 
@@ -263,6 +427,25 @@ async function handleLogout() {
   gap: 20px;
 }
 
+.two-factor-info {
+  padding: 12px 14px;
+  background: var(--md-surface-container);
+  border-radius: 12px;
+}
+
+.two-factor-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+  margin-bottom: 4px;
+}
+
+.two-factor-desc {
+  font-size: 13px;
+  color: var(--md-on-surface-variant);
+  line-height: 1.4;
+}
+
 /* Material Design 填充输入框 */
 .md-field {
   position: relative;
@@ -317,6 +500,77 @@ async function handleLogout() {
 
 .md-input:not(:focus):not(:placeholder-shown) + .md-floating-label {
   color: var(--md-on-surface-variant);
+}
+
+.select-field .md-input {
+  padding-top: 20px;
+  padding-bottom: 8px;
+}
+
+.md-select {
+  appearance: none;
+  cursor: pointer;
+}
+
+.always-float {
+  top: 8px;
+  transform: translateY(0);
+  font-size: 12px;
+}
+
+.provider-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.unsupported-provider {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.remember-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.remember-row input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--md-primary);
+  flex-shrink: 0;
+}
+
+.email-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.resend-btn {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  min-height: 32px;
 }
 
 /* 密码输入框包装 */

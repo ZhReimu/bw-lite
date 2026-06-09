@@ -9,21 +9,67 @@ const state = ref<any>(null)
 const loading = ref(true)
 const error = ref('')
 const verbose = ref(false)
+const twoFactor = ref<any>(null)
+const pendingLogin = ref<any>(null)
 
 // 登录处理
 async function handleLogin(req: { serverURL: string; email: string; password: string }) {
   error.value = ''
+  twoFactor.value = null
+  pendingLogin.value = req
   try {
     const resp = await App.Login(req)
     if (resp.success) {
+      pendingLogin.value = null
       await afterLogin()
     } else if (resp.needs2FA) {
       error.value = resp.error || '需要二步验证'
+      twoFactor.value = {
+        providers: resp.twoFactorProviders || [],
+        selectedProvider: resp.defaultTwoFactorProvider,
+      }
     } else {
       error.value = resp.error || '登录失败'
+      pendingLogin.value = null
     }
   } catch (e: any) {
     error.value = e.message || '登录失败'
+    pendingLogin.value = null
+  }
+}
+
+// 二步验证处理
+async function handleTwoFactor(req: { provider: number; token: string; remember: boolean }) {
+  if (!pendingLogin.value) {
+    error.value = '登录状态已失效，请重新输入主密码'
+    twoFactor.value = null
+    return
+  }
+
+  error.value = ''
+  try {
+    const resp = await App.Login({
+      ...pendingLogin.value,
+      twoFactorProvider: req.provider,
+      twoFactorToken: req.token,
+      rememberTwoFactor: req.remember,
+      hasTwoFactorRequest: true,
+    })
+    if (resp.success) {
+      twoFactor.value = null
+      pendingLogin.value = null
+      await afterLogin()
+    } else if (resp.needs2FA) {
+      error.value = resp.error || '需要二步验证'
+      twoFactor.value = {
+        providers: resp.twoFactorProviders || [],
+        selectedProvider: resp.defaultTwoFactorProvider,
+      }
+    } else {
+      error.value = resp.error || '二步验证失败'
+    }
+  } catch (e: any) {
+    error.value = e.message || '二步验证失败'
   }
 }
 
@@ -47,6 +93,8 @@ async function handleLogout() {
     const s = await App.Logout()
     state.value = s
     error.value = ''
+    twoFactor.value = null
+    pendingLogin.value = null
   } catch (e: any) {
     error.value = e.message || '登出失败'
   }
@@ -125,7 +173,9 @@ function handleError(msg: string) {
       :saved-server-u-r-l="state?.serverURL"
       :saved-email="state?.email"
       :error="error"
+      :two-factor="twoFactor"
       @login="handleLogin"
+      @two-factor="handleTwoFactor"
       @logout="handleLogout"
     />
 
