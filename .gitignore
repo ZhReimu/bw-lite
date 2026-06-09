@@ -2,6 +2,7 @@
 .idea
 build/bin
 build/*.exe
+build/windows/info.generated.json
 *.syso
 node_modules
 frontend/dist
