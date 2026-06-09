@@ -39,8 +39,7 @@ func AcquireSingleInstanceLock() bool {
 		return true
 	}
 
-	var errno syscall.Errno
-	if errors.As(callErr, &errno) && errno == ErrorAlreadyExists {
+	if errno, ok := errors.AsType[syscall.Errno](callErr); ok && errno == ErrorAlreadyExists {
 		procCloseHandle.Call(handle)
 		return false
 	}

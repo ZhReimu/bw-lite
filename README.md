@@ -34,7 +34,7 @@ Vaultwarden/Bitwarden 中管理。
 
 ## 环境要求
 
-- Go：仓库当前声明 `go 1.25.0`
+- Go：仓库当前声明 `go 1.26`
 - Node.js 和 npm：前端默认使用 npm 安装和构建
 - Task：用于执行 `Taskfile.yml`
 - Wails v3 CLI：

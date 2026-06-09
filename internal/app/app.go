@@ -169,8 +169,8 @@ type KeyInfo struct {
 	Favorite    bool   `json:"favorite"`
 }
 
-// AppState 应用状态（前端同步用）
-type AppState struct {
+// State 应用状态（前端同步用）
+type State struct {
 	LoggedIn   bool      `json:"loggedIn"`
 	Locked     bool      `json:"locked"`
 	Remember   bool      `json:"remember"`
@@ -235,8 +235,7 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 		err = client.Login(req.Email, req.Password)
 	}
 	if err != nil {
-		var challenge *vault.TwoFactorChallengeError
-		if errors.As(err, &challenge) {
+		if challenge, ok := errors.AsType[*vault.TwoFactorChallengeError](err); ok {
 			return twoFactorLoginResponse(challenge)
 		}
 		return LoginResponse{
@@ -279,18 +278,18 @@ func (a *App) SendTwoFactorEmail(req SendTwoFactorEmailRequest) error {
 }
 
 // LoadKeys 加载 SSH Key
-func (a *App) LoadKeys() (state *AppState) {
+func (a *App) LoadKeys() (state *State) {
 	defer func() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
 			logger.Error("LoadKeys panic: %v\nStack:\n%s", r, string(buf[:n]))
-			state = &AppState{LoggedIn: true, Locked: true, Version: a.version}
+			state = &State{LoggedIn: true, Locked: true, Version: a.version}
 		}
 	}()
 
 	if a.vault == nil {
-		return &AppState{LoggedIn: false, Version: a.version}
+		return &State{LoggedIn: false, Version: a.version}
 	}
 
 	a.agent = sshagent.NewBwAgent(a.vault)
@@ -301,7 +300,7 @@ func (a *App) LoadKeys() (state *AppState) {
 
 	if err := a.agent.LoadKeys(); err != nil {
 		logger.Error("加载密钥失败: %v", err)
-		return &AppState{
+		return &State{
 			LoggedIn: true,
 			Locked:   true,
 			Version:  a.version,
@@ -315,7 +314,7 @@ func (a *App) LoadKeys() (state *AppState) {
 }
 
 // StartAgent 启动 SSH Agent
-func (a *App) StartAgent() (state *AppState) {
+func (a *App) StartAgent() (state *State) {
 	defer func() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
@@ -351,7 +350,7 @@ func (a *App) StartAgent() (state *AppState) {
 }
 
 // LockVault 锁定密码库
-func (a *App) LockVault() *AppState {
+func (a *App) LockVault() *State {
 	if a.agent != nil {
 		a.agent.Lock(nil)
 		a.locked = true
@@ -372,7 +371,7 @@ type UnlockVaultRequest struct {
 }
 
 // UnlockVault 解锁密码库（需要主密码重新认证）
-func (a *App) UnlockVault(req UnlockVaultRequest) (state *AppState) {
+func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 	defer func() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
@@ -442,7 +441,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *AppState) {
 }
 
 // SetRemember 设置记住授权
-func (a *App) SetRemember(remember bool) *AppState {
+func (a *App) SetRemember(remember bool) *State {
 	a.remember = remember
 	if a.agent != nil {
 		a.agent.SetRememberAllow(remember)
@@ -460,8 +459,8 @@ func (a *App) SetVerbose(verbose bool) {
 }
 
 // GetState 获取当前应用状态
-func (a *App) GetState() *AppState {
-	state := &AppState{
+func (a *App) GetState() *State {
+	state := &State{
 		LoggedIn:   a.vault != nil,
 		Locked:     a.locked,
 		Remember:   a.remember,
@@ -493,7 +492,7 @@ func (a *App) GetState() *AppState {
 }
 
 // Logout 登出
-func (a *App) Logout() *AppState {
+func (a *App) Logout() *State {
 	if a.socketPath != "" {
 		sshagent.CleanupSocket(a.socketPath)
 	}
