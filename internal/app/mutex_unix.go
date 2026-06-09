@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package app
 
 import (
 	"fmt"
@@ -12,9 +12,9 @@ import (
 // singleInstanceLock 保存单实例锁的文件句柄
 var singleInstanceLock *os.File
 
-// acquireSingleInstanceLock 获取单实例锁，确保同一时刻只有一个 bw-lite 进程运行
+// AcquireSingleInstanceLock 获取单实例锁，确保同一时刻只有一个 bw-lite 进程运行
 // Unix 系统使用 flock 实现
-func acquireSingleInstanceLock() bool {
+func AcquireSingleInstanceLock() bool {
 	lockDir := getLockDir()
 	if err := os.MkdirAll(lockDir, 0700); err != nil {
 		// 无法创建锁目录，允许启动
@@ -46,8 +46,8 @@ func acquireSingleInstanceLock() bool {
 	return true
 }
 
-// releaseSingleInstanceLock 释放单实例锁
-func releaseSingleInstanceLock() {
+// ReleaseSingleInstanceLock 释放单实例锁
+func ReleaseSingleInstanceLock() {
 	if singleInstanceLock != nil {
 		syscall.Flock(int(singleInstanceLock.Fd()), syscall.LOCK_UN)
 		singleInstanceLock.Close()

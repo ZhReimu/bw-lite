@@ -1,8 +1,9 @@
 //go:build windows
 
-package main
+package app
 
 import (
+	"errors"
 	"syscall"
 	"unsafe"
 )
@@ -15,15 +16,15 @@ var (
 )
 
 const (
-	ERROR_ALREADY_EXISTS = 183
+	ErrorAlreadyExists = 183
 )
 
 // singleInstanceLock 保存单实例命名 Mutex 句柄
 var singleInstanceLock syscall.Handle
 
-// acquireSingleInstanceLock 获取单实例锁，确保同一时刻只有一个 bw-lite 进程运行
+// AcquireSingleInstanceLock 获取单实例锁，确保同一时刻只有一个 bw-lite 进程运行
 // Windows 系统使用命名 Mutex 实现
-func acquireSingleInstanceLock() bool {
+func AcquireSingleInstanceLock() bool {
 	name, err := syscall.UTF16PtrFromString(`Local\bw-lite-single-instance`)
 	if err != nil {
 		return true
@@ -38,7 +39,8 @@ func acquireSingleInstanceLock() bool {
 		return true
 	}
 
-	if errno, ok := callErr.(syscall.Errno); ok && errno == ERROR_ALREADY_EXISTS {
+	var errno syscall.Errno
+	if errors.As(callErr, &errno) && errno == ErrorAlreadyExists {
 		procCloseHandle.Call(handle)
 		return false
 	}
@@ -47,8 +49,8 @@ func acquireSingleInstanceLock() bool {
 	return true
 }
 
-// releaseSingleInstanceLock 释放单实例锁
-func releaseSingleInstanceLock() {
+// ReleaseSingleInstanceLock 释放单实例锁
+func ReleaseSingleInstanceLock() {
 	if singleInstanceLock != 0 {
 		procReleaseMutex.Call(uintptr(singleInstanceLock))
 		procCloseHandle.Call(uintptr(singleInstanceLock))

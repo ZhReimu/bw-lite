@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	_ "embed"
@@ -12,8 +12,8 @@ import (
 //go:embed icon.png
 var trayIconBytes []byte
 
-// 菜单项引用（用于动态更新状态）
-type menuRefs struct {
+// MenuRefs 菜单项引用（用于动态更新状态）
+type MenuRefs struct {
 	appMenu *application.Menu
 
 	// 子菜单的 MenuItem（用于控制整个子菜单的可见性）
@@ -38,10 +38,10 @@ type menuRefs struct {
 	mTrayQuit   *application.MenuItem
 }
 
-// buildAppMenu 构建应用菜单
-func buildAppMenu(app *application.App, appService *App, window *application.WebviewWindow) *menuRefs {
+// BuildAppMenu 构建应用菜单
+func BuildAppMenu(app *application.App, appService *App, window *application.WebviewWindow) *MenuRefs {
 	menu := app.NewMenu()
-	refs := &menuRefs{appMenu: menu}
+	refs := &MenuRefs{appMenu: menu}
 
 	// “文件”子菜单
 	fileMenu := menu.AddSubmenu("文件")
@@ -112,7 +112,7 @@ func buildAppMenu(app *application.App, appService *App, window *application.Web
 }
 
 // setLoggedIn 根据登录状态显示/隐藏菜单项
-func (r *menuRefs) setLoggedIn(loggedIn bool) {
+func (r *MenuRefs) setLoggedIn(loggedIn bool) {
 	hidden := !loggedIn
 	r.mLockVault.SetHidden(hidden)
 	r.mRemember.SetHidden(hidden)
@@ -126,18 +126,18 @@ func (r *menuRefs) setLoggedIn(loggedIn bool) {
 }
 
 // setRemember 更新记住授权菜单的勾选状态
-func (r *menuRefs) setRemember(remember bool) {
+func (r *MenuRefs) setRemember(remember bool) {
 	r.mRemember.SetChecked(remember)
 }
 
 // setLightweight 更新轻量模式菜单勾选状态
-func (r *menuRefs) setLightweight(lightweight bool) {
+func (r *MenuRefs) setLightweight(lightweight bool) {
 	if r.mTrayLight != nil {
 		r.mTrayLight.SetChecked(lightweight)
 	}
 }
 
-func registerMainWindowClosingHook(window *application.WebviewWindow, appService *App) {
+func RegisterMainWindowClosingHook(window *application.WebviewWindow, appService *App) {
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if appService.forceClose {
 			return // 允许真正关闭
@@ -171,13 +171,13 @@ func createWindow(app *application.App, appService *App) *application.WebviewWin
 	if appService.menu != nil && appService.menu.appMenu != nil {
 		newWindow.SetMenu(appService.menu.appMenu)
 	}
-	registerMainWindowClosingHook(newWindow, appService)
+	RegisterMainWindowClosingHook(newWindow, appService)
 
 	return newWindow
 }
 
-// buildSystemTrayInto 构建系统托盘，将托盘菜单项合并到已有的 menuRefs
-func buildSystemTrayInto(app *application.App, appService *App, window *application.WebviewWindow, refs *menuRefs) {
+// BuildSystemTrayInto 构建系统托盘，将托盘菜单项合并到已有的 menuRefs
+func BuildSystemTrayInto(app *application.App, appService *App, window *application.WebviewWindow, refs *MenuRefs) {
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIconBytes)
 	tray.SetTooltip("bw-lite SSH Agent")

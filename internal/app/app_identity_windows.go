@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package app
 
 import (
 	"syscall"
@@ -11,7 +11,7 @@ const windowsAppUserModelID = "com.bw-lite.app"
 
 var setCurrentProcessExplicitAppUserModelID = syscall.NewLazyDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
 
-func setPlatformAppIdentity() {
+func SetPlatformAppIdentity() {
 	appID, err := syscall.UTF16PtrFromString(windowsAppUserModelID)
 	if err != nil {
 		return

@@ -2,7 +2,7 @@
 import { ref, onMounted } from 'vue'
 import LoginView from './views/LoginView.vue'
 import MainView from './views/MainView.vue'
-import { App } from '../bindings/bw-lite'
+import { App } from '../bindings/bw-lite/internal/app/index.js'
 import { Events } from '@wailsio/runtime'
 
 const state = ref<any>(null)

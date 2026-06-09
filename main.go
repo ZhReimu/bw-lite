@@ -1,6 +1,7 @@
 package main
 
 import (
+	bw "bw-lite/internal/app"
 	"embed"
 	"os"
 
@@ -13,14 +14,14 @@ var assets embed.FS
 var Version = "dev"
 
 func main() {
-	setPlatformAppIdentity()
+	bw.SetPlatformAppIdentity()
 
 	// 互斥检查：同一时刻只允许运行一个 bw-lite 进程
-	if !acquireSingleInstanceLock() {
+	if !bw.AcquireSingleInstanceLock() {
 		println("bw-lite 已经在运行中，不允许启动多个实例")
 		os.Exit(1)
 	}
-	defer releaseSingleInstanceLock()
+	defer bw.ReleaseSingleInstanceLock()
 
 	// 命令行参数处理
 	verbose := false
@@ -31,7 +32,7 @@ func main() {
 	}
 
 	// 创建 App 服务实例
-	appService := NewApp(Version)
+	appService := bw.NewApp(Version)
 	appService.SetVerbose(verbose)
 
 	// 创建 Wails v3 应用
@@ -73,13 +74,13 @@ func main() {
 	appService.SetWindow(window)
 
 	// 构建菜单并保存引用
-	menuRefs := buildAppMenu(app, appService, window)
+	menuRefs := bw.BuildAppMenu(app, appService, window)
 	appService.SetMenu(menuRefs)
 
 	// 构建系统托盘（将托盘菜单项合并到同一个 menuRefs）
-	buildSystemTrayInto(app, appService, window, menuRefs)
+	bw.BuildSystemTrayInto(app, appService, window, menuRefs)
 
-	registerMainWindowClosingHook(window, appService)
+	bw.RegisterMainWindowClosingHook(window, appService)
 
 	// 运行应用
 	err := app.Run()

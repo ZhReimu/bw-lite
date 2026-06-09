@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { App } from '../../bindings/bw-lite'
+import { App } from '../../bindings/bw-lite/internal/app/index.js'
 import { Events } from '@wailsio/runtime'
 
 const props = defineProps<{

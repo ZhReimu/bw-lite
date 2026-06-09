@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -25,7 +25,7 @@ type App struct {
 	vault   *vault.Client
 	agent   *sshagent.BwAgent
 	sessMgr *session.Manager
-	menu    *menuRefs
+	menu    *MenuRefs
 
 	socketPath              string
 	locked                  bool
@@ -64,7 +64,7 @@ func (a *App) SetWindow(window *application.WebviewWindow) {
 }
 
 // SetMenu 设置菜单引用
-func (a *App) SetMenu(refs *menuRefs) {
+func (a *App) SetMenu(refs *MenuRefs) {
 	a.menu = refs
 }
 
