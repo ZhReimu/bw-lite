@@ -12,3 +12,6 @@ bw-lite
 bw-lite.exe
 bin/
 frontend/package.json.md5
+
+# 日志文件
+*.log
