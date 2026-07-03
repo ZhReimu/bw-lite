@@ -24,6 +24,12 @@ SSH Key 条目，并把这些密钥暴露给本机 OpenSSH 使用。
 暂不支持 Duo、U2F、WebAuthn、组织 Duo 这类需要外部交互的二步验证方式。Agent 也不支持通过 `ssh-add` 添加或删除密钥，密钥应在
 Vaultwarden/Bitwarden 中管理。
 
+## 已知限制
+
+- **同一服务端配置多个部署密钥时无法保证选中正确的密钥**：当 Vault 中存在多个针对同一 SSH 服务端（例如 `gitea.com`）但分别授权不同仓库的部署密钥时，OpenSSH 客户端会按 `ssh-agent` 返回的顺序逐个尝试，且服务端认证通过、仓库权限校验失败时不会自动重试下一个 key。该限制源于 SSH Agent 协议本身——agent 只能按客户端传入的公钥签名，无法在 `Sign` 阶段判断密钥是否会通过目标仓库的权限校验。**推荐做法**：在 `~/.ssh/config` 中为不同仓库配置不同的 Host 别名（指向同一 `HostName`），让每个别名仅关联一个密钥，从而避免随机命中错误密钥。
+- **不支持 Windows OpenSSH 之外的 SSH 客户端**：Windows 下默认监听 `\\.\pipe\openssh-ssh-agent`，使用 PuTTY/Pageant 等其他 SSH 客户端时需要额外的桥接工具。
+- **不支持 `ssh-add` 增删密钥**：所有密钥均从 Vaultwarden 同步，agent 端的 `Add` / `Remove` / `RemoveAll` 调用会直接返回错误。
+
 ## 技术栈
 
 - 后端：Go、Wails v3 alpha
@@ -218,6 +224,7 @@ bw-lite/
 │   └── package.json                # 前端依赖和脚本
 ├── build/                          # Wails 构建资源、图标、平台打包任务
 ├── bin/                            # 构建输出目录
+├── scripts/                        # 辅助脚本（图标生成等）
 ├── Taskfile.yml                    # 顶层任务入口
 ├── wails.json                      # Wails 项目信息
 └── go.mod                          # Go 模块定义
