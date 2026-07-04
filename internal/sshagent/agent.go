@@ -23,6 +23,7 @@ type SignRequest struct {
 }
 
 // SignConfirmFunc 签名确认回调函数，返回 true 表示允许签名
+// 警告：回调函数内部不得调用 BwAgent 的任何方法，否则可能导致死锁
 type SignConfirmFunc func(req SignRequest) bool
 
 // KeyEntry 内存中的密钥条目

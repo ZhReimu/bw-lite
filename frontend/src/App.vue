@@ -126,6 +126,13 @@ function onStateChanged(event: any) {
 
 onMounted(async () => {
   try {
+    // 全局未捕获 Promise rejection 处理器
+    window.addEventListener('unhandledrejection', (event) => {
+      console.error('未捕获的 Promise 错误:', event.reason)
+      error.value = '发生意外错误: ' + (event.reason?.message || String(event.reason))
+      event.preventDefault()
+    })
+
     // 监听后端事件（tray 菜单操作）
     Events.On('state-changed', onStateChanged)
 

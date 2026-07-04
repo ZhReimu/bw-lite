@@ -249,9 +249,14 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	}
 
 	a.vault = client
-	a.completeLogin()
+	sessionErr := a.completeLogin()
 	a.emitMenuUpdate(true)
-	return LoginResponse{Success: true}
+
+	resp = LoginResponse{Success: true}
+	if sessionErr != nil {
+		resp.Error = "登录成功，但保存登录配置失败: " + sessionErr.Error()
+	}
+	return resp
 }
 
 func twoFactorLoginResponse(challenge *vault.TwoFactorChallengeError) LoginResponse {
@@ -442,7 +447,11 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 
 	a.locked = false
 	a.emitTrayUpdate("lock-state", false)
-	a.completeLogin()
+
+	// 尝试保存会话配置，失败不影响解锁
+	if err := a.completeLogin(); err != nil {
+		logger.Warn("解锁成功，但保存登录配置失败: %v", err)
+	}
 
 	return a.GetState()
 }
@@ -658,16 +667,18 @@ func (a *App) emitMenuUpdate(loggedIn bool) {
 	}
 }
 
-// completeLogin 登录成功后的处理
-func (a *App) completeLogin() {
+// completeLogin 登录成功后的处理，返回会话保存错误（不中断登录）
+func (a *App) completeLogin() error {
 	sess := &session.Session{
 		ServerURL:              a.vault.GetServerURL(),
 		Email:                  a.vault.GetEmail(),
 		TwoFactorRememberToken: a.vault.GetTwoFactorRememberToken(),
 	}
 	if err := a.sessMgr.Save(sess); err != nil {
-		logger.Debug("保存登录配置失败: %v", err)
+		logger.Warn("保存登录配置失败: %v", err)
+		return err
 	}
+	return nil
 }
 
 // extractErrorMessage 从错误信息中提取用户友好的消息

@@ -27,6 +27,7 @@ const signRequest = ref<any>(null)
 
 // 事件取消函数
 const unsubs: (() => void)[] = []
+const isMounted = ref(false)
 
 const statusText = computed(() => {
   if (!props.state?.loggedIn) return '未登录'
@@ -177,6 +178,7 @@ async function denySign() {
 
 // 事件监听
 function onSignRequest(event: any) {
+  if (!isMounted.value) return
   try {
     closeKeyMenu()
     signRequest.value = JSON.parse(event.data)
@@ -187,16 +189,19 @@ function onSignRequest(event: any) {
 }
 
 function onSignRequestDone() {
+  if (!isMounted.value) return
   signDialogVisible.value = false
   signRequest.value = null
 }
 
 function onStateChange(event: any) {
+  if (!isMounted.value) return
   closeKeyMenu()
   emit('update:state', event.data)
 }
 
 function onRequestUnlock() {
+  if (!isMounted.value) return
   // 焦点跳转到密码输入框
   setTimeout(() => {
     document.getElementById('unlock-password')?.focus()
@@ -204,10 +209,12 @@ function onRequestUnlock() {
 }
 
 function onUnlockError(event: any) {
+  if (!isMounted.value) return
   localError.value = event.data
 }
 
 onMounted(() => {
+  isMounted.value = true
   unsubs.push(Events.On('sign-request', onSignRequest))
   unsubs.push(Events.On('sign-request-done', onSignRequestDone))
   unsubs.push(Events.On('state-changed', onStateChange))
@@ -219,6 +226,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  isMounted.value = false
   for (const unsub of unsubs) {
     unsub()
   }
