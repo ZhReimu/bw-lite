@@ -265,12 +265,15 @@ func (a *BwAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Sign
 		Namespace:   namespace,
 	}
 
+	approved := false
 	if confirmFunc != nil {
-		if !confirmFunc(req) {
+		approved = confirmFunc(req)
+		if !approved {
 			return nil, fmt.Errorf("用户拒绝签名")
 		}
 	}
 
+	// 用户批准后，立即在持有锁的情况下记录授权状态，避免竞态
 	a.mu.Lock()
 	entry, ok = a.keys[fingerprint]
 	if !ok {
@@ -278,23 +281,18 @@ func (a *BwAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Sign
 		return nil, fmt.Errorf("未找到密钥: %s", fingerprint)
 	}
 
-	keyName = entry.Name
 	signer = entry.PrivateKey
-	rememberAllow = a.rememberAllow
 	if signer == nil {
 		a.mu.Unlock()
 		return nil, fmt.Errorf("密钥已锁定: %s（请先解锁 Vault）", keyName)
 	}
 
-	if rememberAllow {
+	// 关键修复：在持有锁的情况下记录授权，防止并发签名请求之间的竞态
+	if rememberAllow && approved {
 		a.autoApproved[fingerprint] = true
+		logger.Info("已记住密钥授权: %s (%s)", entry.Name, fingerprint)
 	}
 	a.mu.Unlock()
-
-	// 记住授权（remember-allow 模式下，用户允许后自动记住该密钥）
-	if rememberAllow {
-		logger.Info("已记住密钥授权: %s (%s)", keyName, fingerprint)
-	}
 
 	return a.performSign(signer, data, flags)
 }
