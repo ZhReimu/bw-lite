@@ -8,14 +8,15 @@ bw-lite 图标设计与派生脚本
 软件定位：轻量级 Bitwarden SSH Agent —— 从 Vaultwarden 读取 SSH Key，
          暴露给本机 OpenSSH 使用。
 
-视觉概念：SSH 终端提示符 ">" 居于深色圆角矩形底板之上，
-         直接呼应 SSH Agent 的核心交互场景（在终端敲 ssh 命令）。
+视觉概念：钥匙环 + 挂在环上的一把钥匙。
+         钥匙环象征"管理多个 SSH Key 的容器"，钥匙象征"被管理的 SSH Key"。
+         直接呼应 SSH Agent 的核心功能：密钥管理。
 
 Windows 11 Fluent Design 遵循要点：
-  - 几何简洁：仅 1 个底板 + 1 个主体符号
+  - 几何简洁：仅 1 个底板 + 1 个钥匙环 + 1 把钥匙
   - 正面平视，无透视、无 3D 斜面
-  - 受限调色板：深蓝紫底色 + 纯白主体 + 单一青色强调点
-  - 主体占画布 ~65%，四周留呼吸空间
+  - 受限调色板：Bitwarden 蓝底色 + 纯白主体
+  - 主体占画布 ~70%，四周留呼吸空间
   - 柔和圆角（底板圆角半径 = 边长 × 18.75%，符合 Fluent 标准）
   - 无渐变、无强阴影、无高光，扁平现代
   - 透明背景（RGBA），让系统主题色透出
@@ -56,12 +57,10 @@ OUTPUT_ICNS = os.path.join(PROJECT_ROOT, "build/darwin/icons.icns")
 ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
 # ===== 配色方案 =====
-# 深蓝紫底色：稳重、科技感、与 Bitwarden 蓝色基因呼应但更深沉
-COLOR_BG = "#1E1B4B"  # #1E1B4B indigo-950 (Tailwind)
-# 纯白主体：最高对比度，在小尺寸下依然清晰
+# Bitwarden 品牌蓝底色：与密码库基因呼应，沉稳且具品牌识别度
+COLOR_BG = "#175DDC"  # Bitwarden 蓝
+# 纯白主体：钥匙环与钥匙均为白色，最高对比度，在小尺寸下依然清晰
 COLOR_FG = "#FFFFFF"
-# 青色强调点：用于终端光标，是"等待输入"的视觉暗示，呼应 SSH 交互
-COLOR_ACCENT = "#22D3EE"  # #22D3EE cyan-400 (Tailwind)
 
 
 def build_svg(size_px: int) -> str:
@@ -71,32 +70,51 @@ def build_svg(size_px: int) -> str:
     设计布局（基于 100×100 viewBox，按 size_px 缩放）：
       - 底板：圆角矩形，居中，占画布 75% (即 75×75)，圆角半径 14
               位置 (12.5, 12.5) → (87.5, 87.5)
-      - 主体符号：SSH 终端提示符 ">"，由两段折线构成
-                  位于底板左上 1/3 处，约占底板宽度的 35%
-      - 光标：青色短横线，紧跟 ">" 之后，暗示"等待输入"
+      - 钥匙环：圆形环，位于底板上半部分居中
+                环中心 (50, 38)，外半径 14，内半径 8（环厚度 6）
+      - 钥匙：从环底部垂直向下延伸
+              钥匙杆 (47-53, 50 → 47-53, 78)，宽度 6
+              钥匙齿 1（左侧短齿）：(40-47, 70-76)
+              钥匙齿 2（左侧长齿）：(40-47, 74-80)
+              钥匙末端圆角
+
+    视觉层次：
+      - 钥匙环在上方，象征"密钥容器"
+      - 钥匙垂直悬挂在环下方，象征"被管理的密钥"
+      - 整体呈垂直对称构图，稳定且有秩序感
     """
     return f'''<svg xmlns="http://www.w3.org/2000/svg"
   width="{size_px}" height="{size_px}" viewBox="0 0 100 100">
   <!-- 透明背景（不绘制矩形，让 alpha=0 透出） -->
 
-  <!-- 底板：圆角矩形，深蓝紫 -->
+  <!-- 底板：圆角矩形，Bitwarden 蓝 -->
   <!-- 占画布 75%，居中，圆角半径 14（占边长 18.67%，符合 Fluent 标准） -->
   <rect x="12.5" y="12.5" width="75" height="75" rx="14" ry="14"
         fill="{COLOR_BG}" />
 
-  <!-- 主体：SSH 终端提示符 ">" -->
-  <!-- 位于底板左上 1/3 区域，占底板宽度约 30% -->
-  <!-- 起点 (28, 38) → 转折 (45, 50) → 终点 (28, 62) -->
-  <!-- stroke-linecap="round" stroke-linejoin="round" 让端点圆滑 -->
-  <polyline points="28,38 45,50 28,62"
-            fill="none" stroke="{COLOR_FG}" stroke-width="6"
-            stroke-linecap="round" stroke-linejoin="round" />
+  <!-- 钥匙环：用 fill-rule="evenodd" 的路径绘制环形 -->
+  <!-- 外圆中心 (50, 35) 外半径 13，内圆半径 7，形成厚度 6 的环 -->
+  <path d="M 50,22
+           A 13,13 0 1,1 49.99,22 Z
+           M 50,28
+           A 7,7 0 1,0 50.01,28 Z"
+        fill="{COLOR_FG}" fill-rule="evenodd" />
 
-  <!-- 光标：青色短横线，紧跟 ">" 之后，暗示"等待输入" -->
-  <!-- 位于 ">" 转折点右侧，垂直居中 -->
-  <line x1="55" y1="50" x2="68" y2="50"
-        stroke="{COLOR_ACCENT}" stroke-width="6"
-        stroke-linecap="round" />
+  <!-- 钥匙杆：从环底部 (50, 48) 垂直向下到 (50, 78) -->
+  <!-- 杆宽度 6，即 x 从 47 到 53 -->
+  <rect x="47" y="48" width="6" height="30" rx="1" ry="1"
+        fill="{COLOR_FG}" />
+
+  <!-- 钥匙齿 1（较短，靠上）：从杆左侧 (40, 68) 凸出 -->
+  <rect x="40" y="68" width="7" height="5" rx="1" ry="1"
+        fill="{COLOR_FG}" />
+
+  <!-- 钥匙齿 2（较长，靠下）：从杆左侧 (40, 75) 凸出 -->
+  <rect x="40" y="75" width="7" height="6" rx="1" ry="1"
+        fill="{COLOR_FG}" />
+
+  <!-- 钥匙末端圆角收尾：杆底部 (47-53, 78) 处用小圆覆盖，让末端略圆润 -->
+  <!-- 杆本身已有 rx=1，这里不再额外处理，保持简洁 -->
 </svg>'''
 
 
@@ -161,8 +179,8 @@ def main():
     print("=" * 60)
     print("bw-lite 图标生成")
     print("=" * 60)
-    print(f"设计：SSH 终端提示符 + 深蓝紫底板 + 青色光标")
-    print(f"配色：底 {COLOR_BG} / 主 {COLOR_FG} / 强调 {COLOR_ACCENT}")
+    print(f"设计：钥匙环 + 悬挂钥匙 + Bitwarden 蓝底板")
+    print(f"配色：底 {COLOR_BG} / 主体 {COLOR_FG}")
     print()
 
     # 1. 生成主图标源
