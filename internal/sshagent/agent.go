@@ -31,7 +31,7 @@ type KeyEntry struct {
 	PrivateKey    ssh.Signer    // SSH 签名器（锁定时为 nil）
 	PublicKey     ssh.PublicKey // 公钥（始终保留）
 	PublicKeyStr  string        // 公钥文本（用于前端复制）
-	PrivateKeyStr string        // 私钥文本（锁定时清空，用于前端复制）
+	PrivateKeyStr []byte        // 私钥文本（锁定时清空，使用 []byte 以便安全清零）
 	Comment       string        // 注释（用于 agent 列表显示）
 	Fingerprint   string        // SHA256 指纹
 	Favorite      bool
@@ -125,7 +125,7 @@ func parseKeyEntry(k *vault.DecryptedSSHKey) (*KeyEntry, error) {
 		Favorite:      k.Favorite,
 		Comment:       k.Name,
 		PublicKeyStr:  k.PublicKey,
-		PrivateKeyStr: k.PrivateKey,
+		PrivateKeyStr: []byte(k.PrivateKey), // 使用 []byte 以便后续安全清零
 	}
 
 	if k.PublicKey != "" {
@@ -162,13 +162,12 @@ func (a *BwAgent) lockAgent() {
 
 	for _, entry := range a.keys {
 		entry.PrivateKey = nil
-		// 安全清除私钥文本
-		if entry.PrivateKeyStr != "" {
-			clearBytes := []byte(entry.PrivateKeyStr)
-			for i := range clearBytes {
-				clearBytes[i] = 0
+		// 安全清除私钥文本（现在是 []byte，可以直接清零内存）
+		if len(entry.PrivateKeyStr) > 0 {
+			for i := range entry.PrivateKeyStr {
+				entry.PrivateKeyStr[i] = 0
 			}
-			entry.PrivateKeyStr = ""
+			entry.PrivateKeyStr = nil
 		}
 	}
 	a.locked = true
@@ -243,6 +242,15 @@ func (a *BwAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Sign
 	// 检查是否可以自动允许（remember-allow 模式下，已允许过的密钥自动通过）
 	if rememberAllow && isAutoApproved {
 		logger.Info("自动允许签名（已记住授权）: %s (%s)", keyName, fingerprint)
+		// 重新获取读锁，确保 signer 指针仍然有效
+		a.mu.RLock()
+		entry, ok = a.keys[fingerprint]
+		if !ok || entry.PrivateKey == nil {
+			a.mu.RUnlock()
+			return nil, fmt.Errorf("密钥已失效或锁定: %s", fingerprint)
+		}
+		signer = entry.PrivateKey
+		a.mu.RUnlock()
 		return a.performSign(signer, data, flags)
 	}
 
@@ -400,6 +408,12 @@ func parseSSHSIGNamespace(data []byte) (string, error) {
 	}
 	nsLen := int(data[offset])<<24 | int(data[offset+1])<<16 | int(data[offset+2])<<8 | int(data[offset+3])
 	offset += 4
+
+	// 边界检查：防止恶意构造的超大长度值导致越界或内存耗尽
+	if nsLen < 0 || nsLen > 1024*1024 {
+		return "", fmt.Errorf("namespace 长度异常: %d（超出合理范围 0-1MB）", nsLen)
+	}
+
 	if offset+nsLen > len(data) {
 		return "", fmt.Errorf("数据太短，无法读取 namespace")
 	}

@@ -482,7 +482,7 @@ func (a *App) GetState() *State {
 				Name:        k.Name,
 				Fingerprint: k.Fingerprint,
 				PublicKey:   k.PublicKeyStr,
-				PrivateKey:  k.PrivateKeyStr,
+				PrivateKey:  string(k.PrivateKeyStr), // 转换 []byte 为 string 用于前端显示
 				Favorite:    k.Favorite,
 			}
 		}
@@ -579,11 +579,19 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	a.signMu.Lock()
 	if a.signPending {
 		a.signMu.Unlock()
+		logger.Warn("签名请求被拒绝：已有待处理的签名请求")
 		return false
 	}
 	a.signPending = true
 	a.signRequest = &req
 	a.signMu.Unlock()
+
+	// 确保在函数退出时清理 signPending 状态
+	defer func() {
+		a.signMu.Lock()
+		a.signPending = false
+		a.signMu.Unlock()
+	}()
 
 	// 1. 将窗口弹出至前台
 	recreated := a.window == nil
@@ -602,8 +610,15 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	})
 	a.app.Event.Emit("sign-request", string(reqJSON))
 
-	// 3. 等待用户回应
-	result := <-a.signResult
+	// 3. 等待用户回应（带超时保护，防止 channel 永久阻塞）
+	var result bool
+	select {
+	case result = <-a.signResult:
+		logger.Info("用户已响应签名请求: %v", result)
+	case <-time.After(120 * time.Second):
+		logger.Warn("签名确认超时（120秒），自动拒绝: %s", req.KeyName)
+		result = false
+	}
 
 	// 4. 通知前端关闭对话框
 	a.app.Event.Emit("sign-request-done")
