@@ -1,6 +1,7 @@
 package sshagent
 
 import (
+	"context"
 	"crypto/subtle"
 	"fmt"
 	"runtime"
@@ -442,7 +443,7 @@ func (a *BwAgent) KeyList() []KeyEntry {
 }
 
 // StartAgent 启动 SSH Agent 服务
-func StartAgent(a *BwAgent, socketPath string) error {
+func StartAgent(ctx context.Context, a *BwAgent, socketPath string) error {
 	CleanupSocket(socketPath)
 
 	l, err := listenUnix(socketPath)
@@ -461,11 +462,26 @@ func StartAgent(a *BwAgent, socketPath string) error {
 		logger.Info("export SSH_AUTH_SOCK=%s", socketPath)
 	}
 
+	// 启动一个 goroutine 监听 context 取消事件
+	done := make(chan struct{})
+	go func() {
+		<-ctx.Done()
+		logger.Info("收到关闭信号，停止接受新连接...")
+		l.Close() // 关闭 listener，使 Accept() 返回错误
+		close(done)
+	}()
+
 	for {
 		conn, err := l.Accept()
 		if err != nil {
-			logger.Warn("接受连接失败: %v", err)
-			continue
+			select {
+			case <-done:
+				logger.Info("SSH Agent 已优雅关闭")
+				return nil
+			default:
+				logger.Warn("接受连接失败: %v", err)
+				continue
+			}
 		}
 		go agent.ServeAgent(a, conn)
 	}

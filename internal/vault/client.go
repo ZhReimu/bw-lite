@@ -206,6 +206,16 @@ func (c *Client) login(email, password string, auth *TwoFactorAuth) error {
 		return err
 	}
 
+	// 确保函数退出时清理敏感数据
+	defer func() {
+		// 清零 masterKey
+		for i := range masterKey {
+			masterKey[i] = 0
+		}
+		// masterHash 是 string，无法直接清零，但至少置空引用
+		masterHash = ""
+	}()
+
 	// 4. 登录请求（OAuth2 标准要求 application/x-www-form-urlencoded）
 	loginData := url.Values{}
 	loginData.Set("grant_type", "password")

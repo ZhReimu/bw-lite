@@ -48,6 +48,8 @@ func (m *Manager) Save(s *Session) error {
 	// 写入临时文件后重命名，确保原子性
 	tmpFile := m.filePath + ".tmp"
 	if err := os.WriteFile(tmpFile, data, 0600); err != nil {
+		// 写入失败时尝试清理可能部分写入的临时文件
+		os.Remove(tmpFile)
 		return fmt.Errorf("写入会话文件失败: %w", err)
 	}
 

@@ -43,6 +43,10 @@ type App struct {
 	signPending bool
 	signResult  chan bool
 	signRequest *sshagent.SignRequest
+
+	// SSH Agent 生命周期管理
+	agentCtx    context.Context
+	agentCancel context.CancelFunc
 }
 
 // NewApp 创建应用实例
@@ -335,13 +339,16 @@ func (a *App) StartAgent() (state *State) {
 		a.socketPath = sshagent.DefaultSocketPath()
 	}
 
+	// 创建可取消的 context
+	a.agentCtx, a.agentCancel = context.WithCancel(context.Background())
+
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
 				logger.Error("SSH Agent goroutine panic: %v", r)
 			}
 		}()
-		if err := sshagent.StartAgent(a.agent, a.socketPath); err != nil {
+		if err := sshagent.StartAgent(a.agentCtx, a.agent, a.socketPath); err != nil {
 			logger.Error("启动 SSH Agent 失败: %v", err)
 		}
 	}()
@@ -493,6 +500,14 @@ func (a *App) GetState() *State {
 
 // Logout 登出
 func (a *App) Logout() *State {
+	// 优雅关闭 SSH Agent
+	if a.agentCancel != nil {
+		logger.Info("正在停止 SSH Agent...")
+		a.agentCancel()
+		a.agentCancel = nil
+		a.agentCtx = nil
+	}
+
 	if a.socketPath != "" {
 		sshagent.CleanupSocket(a.socketPath)
 	}
