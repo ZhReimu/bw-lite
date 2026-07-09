@@ -1,16 +1,12 @@
 package app
 
 import (
-	_ "embed"
 	"fmt"
 	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
-
-//go:embed icon.png
-var trayIconBytes []byte
 
 // MenuRefs 菜单项引用（用于动态更新状态）
 type MenuRefs struct {
