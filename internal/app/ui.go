@@ -24,6 +24,7 @@ import (
 	"gioui.org/app"
 	"gioui.org/font"
 	"gioui.org/font/gofont"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -72,10 +73,7 @@ type UIState struct {
 	loginLoading       bool
 
 	// --- 主页面 ---
-	keyList    widget.List
-	lockBtn    widget.Clickable
-	refreshBtn widget.Clickable
-	logoutBtn  widget.Clickable
+	keyList widget.List
 
 	// --- 解锁页面 ---
 	unlockInput         widget.Editor
@@ -88,7 +86,6 @@ type UIState struct {
 	signRejectBtn  widget.Clickable
 
 	// --- 关于对话框 ---
-	aboutBtn      widget.Clickable
 	aboutCloseBtn widget.Clickable
 	showAbout     bool
 }
@@ -162,7 +159,9 @@ func (a *App) Run() {
 	a.window = new(app.Window)
 	a.theme = newAppTheme()
 	a.ui = newUIState()
-	a.menu = newMenuRefs()
+	if a.menu == nil {
+		a.menu = BuildAppMenu(a)
+	}
 
 	// 配置窗口尺寸与标题
 	a.window.Option(
@@ -176,7 +175,10 @@ func (a *App) Run() {
 	a.Startup()
 
 	// 恢复保存的登录配置，预填服务器地址与邮箱
-	if saved := a.GetSavedSession(); saved != nil {
+	if saved, err := a.LoadSavedSession(); err != nil {
+		logger.Warn("读取保存的登录配置失败: %v", err)
+		a.ui.loginError = "无法读取保存的登录配置，请检查 ~/.bw-lite-session.json"
+	} else if saved != nil {
 		a.ui.serverInput.SetText(saved.ServerURL)
 		a.ui.emailInput.SetText(saved.Email)
 	}
@@ -185,6 +187,7 @@ func (a *App) Run() {
 	var ops op.Ops
 	for {
 		e := a.window.Event()
+		a.handlePlatformEvent(e)
 		switch e := e.(type) {
 		case app.FrameEvent:
 			// 创建布局上下文（重置 ops）
@@ -231,6 +234,8 @@ func (a *App) currentSignRequest() *sshagent.SignRequest {
 func (a *App) renderUI(gtx layout.Context) layout.Dimensions {
 	// 填充背景色
 	fillRect(gtx, a.theme.Palette.Bg)
+	a.handleMenuEvents(gtx)
+	a.handleMenuShortcuts(gtx)
 
 	// 确定当前页面
 	page := a.ui.page
@@ -256,9 +261,17 @@ func (a *App) renderUI(gtx layout.Context) layout.Dimensions {
 		content = a.renderMain
 	}
 
-	// 使用 Stack 叠加模态对话框
+	base := func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(a.renderApplicationMenuBar),
+			layout.Flexed(1, content),
+		)
+	}
+
+	// 使用 Stack 叠加下拉菜单和模态对话框。
 	return layout.Stack{}.Layout(gtx,
-		layout.Stacked(content),
+		layout.Stacked(base),
+		layout.Expanded(a.renderOpenMenu),
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			// 签名确认对话框优先级最高
 			if a.isSignPending() {
@@ -287,10 +300,13 @@ func (a *App) renderLogin(gtx layout.Context) layout.Dimensions {
 		a.doSendTwoFactorEmail()
 	}
 	if a.ui.clearSessionBtn.Clicked(gtx) {
-		_ = a.ClearSession()
-		a.ui.serverInput.SetText("")
-		a.ui.emailInput.SetText("")
-		a.ui.loginError = "已清除保存的登录配置"
+		if err := a.ClearSession(); err != nil {
+			a.ui.loginError = "清除保存的登录配置失败: " + err.Error()
+		} else {
+			a.ui.serverInput.SetText("")
+			a.ui.emailInput.SetText("")
+			a.ui.loginError = "已清除保存的登录配置"
+		}
 	}
 
 	return layout.UniformInset(unit.Dp(24)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -339,7 +355,7 @@ func (a *App) renderLogin(gtx layout.Context) layout.Dimensions {
 					return btn.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if a.ui.serverInput.Text() == "" && a.ui.emailInput.Text() == "" {
+					if a.ui.serverInput.Text() == "" && a.ui.emailInput.Text() == "" && !a.hasSessionLoadError() {
 						return layout.Dimensions{}
 					}
 					return layout.Inset{Top: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -526,15 +542,10 @@ func (a *App) processLoginSubmit(gtx layout.Context) {
 
 // renderMain 渲染主页面：密钥列表、状态信息、操作按钮。
 func (a *App) renderMain(gtx layout.Context) layout.Dimensions {
-	// 处理菜单与按钮事件
-	a.handleMainEvents(gtx)
-
 	state := a.GetState()
 
 	return layout.UniformInset(unit.Dp(16)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(a.renderMenuBar),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.renderStatusInfo(gtx, state)
 			}),
@@ -553,86 +564,219 @@ func (a *App) renderMain(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// handleMainEvents 处理主页面的按钮点击事件。
-func (a *App) handleMainEvents(gtx layout.Context) {
-	if a.ui.lockBtn.Clicked(gtx) {
-		a.LockVault()
-		a.ui.page = PageAuto // 切换到解锁页面
+func (a *App) handleMenuEvents(gtx layout.Context) {
+	if a.menu.fileBtn.Clicked(gtx) {
+		if a.menu.open == menuFile {
+			a.menu.open = menuClosed
+		} else {
+			a.menu.open = menuFile
+		}
 	}
-	if a.ui.refreshBtn.Clicked(gtx) {
-		// 刷新 = 重新加载密钥（若已锁定则解锁流程）
+	if a.menu.helpBtn.Clicked(gtx) {
+		if a.menu.open == menuHelp {
+			a.menu.open = menuClosed
+		} else {
+			a.menu.open = menuHelp
+		}
+	}
+	if a.menu.dismissBtn.Clicked(gtx) {
+		a.menu.open = menuClosed
+	}
+	if a.menu.lockBtn.Clicked(gtx) && a.vault != nil && !a.locked {
+		a.LockVault()
+		a.ui.page = PageAuto
+		a.menu.open = menuClosed
+	}
+	if a.menu.refreshBtn.Clicked(gtx) && a.vault != nil && !a.locked {
+		a.menu.open = menuClosed
 		go func() {
 			a.LoadKeys()
 			a.postUI(func() { a.invalidate() })
 		}()
 	}
-	if a.ui.logoutBtn.Clicked(gtx) {
+	if a.menu.logoutBtn.Clicked(gtx) && a.vault != nil {
 		a.Logout()
-		a.ui.page = PageAuto // 切换到登录页面
+		a.ui.page = PageAuto
+		a.menu.open = menuClosed
 	}
-	if a.ui.aboutBtn.Clicked(gtx) {
+	if a.menu.aboutBtn.Clicked(gtx) && a.vault != nil {
 		a.ui.showAbout = true
+		a.menu.open = menuClosed
 	}
-	// 记住授权开关
 	if a.menu.rememberChk.Update(gtx) {
-		a.SetRemember(a.menu.rememberChk.Value)
+		if a.vault != nil && !a.locked {
+			a.SetRemember(a.menu.rememberChk.Value)
+		}
+		a.menu.open = menuClosed
 	}
-	// 退出菜单
 	if a.menu.quitBtn.Clicked(gtx) {
 		a.QuitApp()
 	}
 }
 
-// renderMenuBar 渲染顶部菜单栏（水平按钮组）。
-func (a *App) renderMenuBar(gtx layout.Context) layout.Dimensions {
-	// 仅在已登录时显示菜单
-	if a.vault == nil {
-		return layout.Dimensions{}
+func (a *App) handleMenuShortcuts(gtx layout.Context) {
+	for {
+		event, ok := gtx.Event(
+			key.Filter{Name: key.NameEscape},
+			key.Filter{Name: "L", Required: key.ModShortcut},
+			key.Filter{Name: "R", Required: key.ModShortcut},
+			key.Filter{Name: "Q", Required: key.ModShortcut},
+		)
+		if !ok {
+			return
+		}
+		keyEvent, ok := event.(key.Event)
+		if !ok || keyEvent.State != key.Press {
+			continue
+		}
+		switch keyEvent.Name {
+		case key.NameEscape:
+			a.menu.open = menuClosed
+		case "L":
+			if a.vault != nil && !a.locked {
+				a.LockVault()
+				a.ui.page = PageAuto
+			}
+		case "R":
+			if a.vault != nil && !a.locked {
+				go func() {
+					a.LoadKeys()
+					a.postUI(func() { a.invalidate() })
+				}()
+			}
+		case "Q":
+			a.QuitApp()
+		}
 	}
-	return layout.Inset{Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Horizontal, Spacing: layout.SpaceStart}.Layout(gtx,
-			// 记住授权复选框
+}
+
+func (a *App) renderApplicationMenuBar(gtx layout.Context) layout.Dimensions {
+	gtx.Constraints.Min.Y = gtx.Dp(unit.Dp(34))
+	gtx.Constraints.Max.Y = gtx.Constraints.Min.Y
+	fillRect(gtx, mdSurfaceContainer)
+	return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(a.menuHeader(&a.menu.fileBtn, "文件", a.menu.open == menuFile)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if a.vault == nil || a.locked {
+				if a.vault == nil {
 					return layout.Dimensions{}
 				}
-				chk := material.CheckBox(a.theme, &a.menu.rememberChk, "记住授权")
-				chk.Color = a.theme.Palette.Fg
-				return chk.Layout(gtx)
+				return a.menuHeader(&a.menu.helpBtn, "帮助", a.menu.open == menuHelp)(gtx)
 			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-			// 锁定按钮
-			layout.Rigid(a.menuButton(&a.ui.lockBtn, "锁定", !a.locked)),
-			// 刷新按钮
-			layout.Rigid(a.menuButton(&a.ui.refreshBtn, "刷新", !a.locked)),
-			// 登出按钮
-			layout.Rigid(a.menuButton(&a.ui.logoutBtn, "登出", true)),
-			// 关于按钮
-			layout.Rigid(a.menuButton(&a.ui.aboutBtn, "关于", true)),
-			// 退出按钮
-			layout.Rigid(a.menuButton(&a.menu.quitBtn, "退出", true)),
 		)
 	})
 }
 
-// menuButton 返回一个菜单按钮渲染函数。
-// enabled 为 false 时按钮禁用。
-func (a *App) menuButton(btn *widget.Clickable, text string, enabled bool) layout.Widget {
+func (a *App) menuHeader(btn *widget.Clickable, title string, selected bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		b := material.Button(a.theme, btn, text)
-		b.CornerRadius = unit.Dp(18)
-		b.Inset = layout.Inset{Top: 8, Bottom: 8, Left: 8, Right: 8}
-		b.Background = color.NRGBA{}
-		b.Color = mdPrimary
-		b.TextSize = unit.Sp(13)
-		if !enabled {
-			b.Color = color.NRGBA{R: 0x1c, G: 0x1b, B: 0x1f, A: 0x61}
-		}
+		return material.Clickable(gtx, btn, func(gtx layout.Context) layout.Dimensions {
+			if selected || btn.Hovered() {
+				fillRect(gtx, mdSurfaceContainerHigh)
+			}
+			label := material.Body2(a.theme, title)
+			label.Color = mdOnSurface
+			return layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 12}.Layout(gtx, label.Layout)
+		})
+	}
+}
+
+func (a *App) renderOpenMenu(gtx layout.Context) layout.Dimensions {
+	if a.menu.open == menuClosed || (a.menu.open == menuHelp && a.vault == nil) {
+		return layout.Dimensions{}
+	}
+	left := unit.Dp(4)
+	if a.menu.open == menuHelp {
+		left = unit.Dp(60)
+	}
+	return layout.Stack{}.Layout(gtx,
+		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: unit.Dp(34)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return a.menu.dismissBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				})
+			})
+		}),
+		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: unit.Dp(34), Left: left}.Layout(gtx, a.renderMenuPopup)
+		}),
+	)
+}
+
+func (a *App) renderMenuPopup(gtx layout.Context) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Dp(unit.Dp(230))
+	gtx.Constraints.Max.X = gtx.Constraints.Min.X
+	return roundedSurface(gtx, mdSurface, unit.Dp(4), func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if a.menu.open == menuHelp {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(a.menuItem(&a.menu.aboutBtn, "关于 bw-lite", "", true)),
+				)
+			}
+			loggedIn, _ := a.menu.state()
+			children := make([]layout.FlexChild, 0, 7)
+			if loggedIn {
+				enabled := !a.locked
+				children = append(children,
+					layout.Rigid(a.menuItem(&a.menu.refreshBtn, "刷新密钥列表", "Ctrl+R", enabled)),
+					layout.Rigid(a.menuItem(&a.menu.lockBtn, "锁定密码库", "Ctrl+L", enabled)),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !enabled {
+							gtx = gtx.Disabled()
+						}
+						check := material.CheckBox(a.theme, &a.menu.rememberChk, "记住授权")
+						check.Color = mdOnSurface
+						return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, check.Layout)
+					}),
+					layout.Rigid(a.menuSeparator),
+					layout.Rigid(a.menuItem(&a.menu.logoutBtn, "登出", "", true)),
+				)
+			}
+			children = append(children, layout.Rigid(a.menuItem(&a.menu.quitBtn, "退出", "Ctrl+Q", true)))
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+		})
+	})
+}
+
+func (a *App) menuItem(btn *widget.Clickable, title, shortcut string, enabled bool) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.Y = gtx.Dp(unit.Dp(38))
+		gtx.Constraints.Max.Y = gtx.Constraints.Min.Y
 		if !enabled {
 			gtx = gtx.Disabled()
 		}
-		return b.Layout(gtx)
+		return material.Clickable(gtx, btn, func(gtx layout.Context) layout.Dimensions {
+			if enabled && btn.Hovered() {
+				fillRect(gtx, mdSurfaceContainer)
+			}
+			colour := mdOnSurface
+			if !enabled {
+				colour = color.NRGBA{R: 0x1c, G: 0x1b, B: 0x1f, A: 0x61}
+			}
+			return layout.Inset{Top: 9, Bottom: 9, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						label := material.Body2(a.theme, title)
+						label.Color = colour
+						return label.Layout(gtx)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						label := material.Caption(a.theme, shortcut)
+						label.Color = mdOnSurfaceVariant
+						return label.Layout(gtx)
+					}),
+				)
+			})
+		})
 	}
+}
+
+func (a *App) menuSeparator(gtx layout.Context) layout.Dimensions {
+	gtx.Constraints.Min.Y = gtx.Dp(unit.Dp(9))
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := image.Pt(gtx.Constraints.Max.X, 1)
+		paint.FillShape(gtx.Ops, mdOutlineVariant, clip.Rect{Max: size}.Op())
+		return layout.Dimensions{Size: size}
+	})
 }
 
 // renderStatusInfo 渲染状态信息（版本、Socket 路径、密钥数量）。
