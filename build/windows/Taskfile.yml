@@ -1,199 +1,164 @@
 version: '3'
 
-includes:
-  common: ../Taskfile.yml
-
-vars:
-  # Signing configuration - edit these values for your project
-  # SIGN_CERTIFICATE: "path/to/certificate.pfx"
-  # SIGN_THUMBPRINT: "certificate-thumbprint"  # Alternative to SIGN_CERTIFICATE
-  # TIMESTAMP_SERVER: "http://timestamp.digicert.com"
-  #
-  # Password is stored securely in system keychain. Run: wails3 setup signing
-
-  # Docker image for cross-compilation with CGO (used when CGO_ENABLED=1 on non-Windows)
-  CROSS_IMAGE: wails-cross
-
 tasks:
   build:
-    summary: Builds the application for Windows
-    cmds:
-      # Auto-detect CGO: if CGO_ENABLED=1, use Docker; otherwise use native Go cross-compile
-      - task: '{{if and (ne OS "windows") (eq .CGO_ENABLED "1")}}build:docker{{else}}build:native{{end}}'
-        vars:
-          ARCH: '{{.ARCH}}'
-          DEV: '{{.DEV}}'
-          EXTRA_TAGS: '{{.EXTRA_TAGS}}'
-          OBFUSCATED: '{{.OBFUSCATED}}'
-          GARBLE_ARGS: '{{.GARBLE_ARGS}}'
+    desc: 在 Windows 原生构建带图标和版本信息的 Gio 应用
+    platforms: [windows]
     vars:
-      # Default to CGO_ENABLED=0 if not explicitly set
-      CGO_ENABLED: '{{.CGO_ENABLED | default "0"}}'
-
-  build:native:
-    summary: Builds the application using native Go cross-compilation
-    internal: true
-    deps:
-      - task: common:go:mod:tidy
-      - task: common:build:frontend
-        vars:
-          BUILD_FLAGS:
-            ref: .BUILD_FLAGS
-          OBFUSCATED:
-            ref: .OBFUSCATED
-          DEV:
-            ref: .DEV
-      - task: common:generate:icons
-    preconditions:
-      - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
-        msg: "garble is required for obfuscated builds. Install it with: go install mvdan.cc/garble@v0.16.0 (requires Go 1.24+). See https://github.com/burrowers/garble/releases for version/toolchain compatibility."
+      TARGET_ARCH: '{{.ARCH | default ARCH}}'
+      RESOURCE_FLAGS: '{{if eq .TARGET_ARCH "arm64"}}-arm -64{{else if eq .TARGET_ARCH "386"}}{{else}}-64{{end}}'
     cmds:
-      - task: generate:syso
-        vars:
-          ARCH: '{{.ARCH}}'
-      - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
-      - cmd: powershell Remove-item *.syso
-        platforms: [windows]
-      - cmd: rm -f *.syso
-        platforms: [linux, darwin]
-    vars:
-      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.Version={{.VERSION}}"{{end}}'
+      - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.BIN_DIR}}' | Out-Null"
+      - >-
+        powershell -NoProfile -Command
+        '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new();
+        $info = Get-Content -LiteralPath "build/windows/versioninfo.json" -Raw -Encoding UTF8 | ConvertFrom-Json;
+        $parts = "{{.RELEASE_VERSION}}".Split(".");
+        foreach ($fixed in @($info.FixedFileInfo.FileVersion, $info.FixedFileInfo.ProductVersion)) {
+          $fixed.Major = [int]$parts[0]; $fixed.Minor = [int]$parts[1]; $fixed.Patch = [int]$parts[2]; $fixed.Build = 0
+        };
+        $info.StringFileInfo.FileVersion = "{{.WINDOWS_VERSION}}";
+        $info.StringFileInfo.ProductVersion = "{{.WINDOWS_VERSION}}";
+        $json = $info | ConvertTo-Json -Depth 20;
+        [IO.File]::WriteAllText("build/windows/versioninfo.generated.json", $json, [Text.UTF8Encoding]::new($false))'
+      - go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 {{.RESOURCE_FLAGS}} -icon "build/windows/icon.ico" -manifest "build/windows/app.exe.manifest" -o "bw_lite_windows_{{.TARGET_ARCH}}.syso" "build/windows/versioninfo.generated.json"
+      - go build -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui -X main.Version={{.VERSION}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe" .
+      - powershell -NoProfile -Command "Remove-Item -LiteralPath 'bw_lite_windows_{{.TARGET_ARCH}}.syso','build/windows/versioninfo.generated.json' -Force"
     env:
-      GOOS: windows
-      CGO_ENABLED: '{{.CGO_ENABLED | default "0"}}'
-      GOARCH: '{{.ARCH | default ARCH}}'
-
-  build:docker:
-    summary: Cross-compiles for Windows using Docker with Zig (for CGO builds on non-Windows)
-    internal: true
-    deps:
-      - task: common:build:frontend
-        vars:
-          OBFUSCATED:
-            ref: .OBFUSCATED
-      - task: common:generate:icons
-    preconditions:
-      - sh: docker info > /dev/null 2>&1
-        msg: "Docker is required for CGO cross-compilation. Please install Docker."
-      - sh: docker image inspect {{.CROSS_IMAGE}} > /dev/null 2>&1
-        msg: |
-          Docker image '{{.CROSS_IMAGE}}' not found.
-          Build it first: wails3 task setup:docker
-    cmds:
-      - task: generate:syso
-        vars:
-          ARCH: '{{.ARCH}}'
-      - docker run --rm -v "{{.ROOT_DIR}}:/app" {{.DOCKER_MOUNTS}} -e APP_NAME="{{.APP_NAME}}" {{if .EXTRA_TAGS}}-e EXTRA_TAGS="{{.EXTRA_TAGS}}"{{end}} {{if eq .OBFUSCATED "true"}}-e OBFUSCATED=true{{end}} {{if .GARBLE_ARGS}}-e GARBLE_ARGS="{{.GARBLE_ARGS}}"{{end}} {{.CROSS_IMAGE}} windows {{.DOCKER_ARCH}}
-      - cmd: docker run --rm -v "{{.ROOT_DIR}}:/app" alpine chown -R $(id -u):$(id -g) /app/bin
-        platforms: [linux, darwin]
-      - rm -f *.syso
-    vars:
-      DOCKER_ARCH: '{{.ARCH | default "amd64"}}'
-      # Generate Docker volume mounts: Go module cache + go.mod replace directives
-      # Uses wails3 tool docker-mounts for cross-platform compatibility (Windows/Linux/macOS)
-      DOCKER_MOUNTS:
-        sh: 'wails3 tool docker-mounts'
+      CGO_ENABLED: 1
+      GOARCH: '{{.TARGET_ARCH}}'
 
   package:
-    summary: Packages the application
-    cmds:
-      - task: '{{if eq (.FORMAT | default "nsis") "msix"}}create:msix:package{{else}}create:nsis:installer{{end}}'
-        vars:
-          INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
+    desc: 生成 Windows 安装包，FORMAT 支持 nsis 或 msix
+    platforms: [windows]
     vars:
       FORMAT: '{{.FORMAT | default "nsis"}}'
-      INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
-
-  generate:syso:
-    summary: Generates Windows `.syso` file
-    dir: build
-    cmds:
-      - |
-        powershell -NoProfile -Command '$info = Get-Content -Raw -Encoding UTF8 "windows/info.json" | ConvertFrom-Json; $version = "{{.WINDOWS_FIXED_VERSION}}"; $info.fixed.file_version = $version; $info.fixed.product_version = $version; foreach ($block in $info.info.PSObject.Properties.Value) { $block.ProductVersion = $version; $block.FileVersion = $version }; $json = $info | ConvertTo-Json -Depth 20; [System.IO.File]::WriteAllText((Join-Path (Get-Location) "windows/info.generated.json"), $json, [System.Text.UTF8Encoding]::new($false))'
-      - wails3 generate syso -arch {{.ARCH}} -icon windows/icon.ico -manifest windows/wails.exe.manifest -info windows/info.generated.json -out ../wails_windows_{{.ARCH}}.syso
-    vars:
-      ARCH: '{{.ARCH | default ARCH}}'
-
-  create:nsis:installer:
-    summary: Creates an NSIS installer
-    dir: build/windows/nsis
-    deps:
-      - task: build
     preconditions:
-      - sh: '[ "{{.INSTALL_SCOPE}}" = "user" ] || [ "{{.INSTALL_SCOPE}}" = "machine" ]'
-        msg: "INSTALL_SCOPE must be 'user' or 'machine', got '{{.INSTALL_SCOPE}}'"
+      - sh: 'test "{{.FORMAT}}" = "nsis" || test "{{.FORMAT}}" = "msix"'
+        msg: "FORMAT 必须是 nsis 或 msix"
     cmds:
-      # Create the Microsoft WebView2 bootstrapper if it doesn't exist
-      - wails3 generate webview2bootstrapper -dir "{{.ROOT_DIR}}/build/windows/nsis"
-      - |
-        {{if eq OS "windows"}}
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" project.nsi
-        {{else}}
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" project.nsi
-        {{end}}
-    vars:
-      ARCH: '{{.ARCH | default ARCH}}'
-      ARG_FLAG: '{{if eq .ARCH "amd64"}}AMD64{{else}}ARM64{{end}}'
-      INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
+      - task: 'create:{{.FORMAT}}'
+        vars:
+          ARCH: '{{.ARCH}}'
+          INSTALL_SCOPE: '{{.INSTALL_SCOPE}}'
 
-  create:msix:package:
-    summary: Creates an MSIX package
+  create:nsis:
+    desc: 使用 NSIS 生成 Windows 安装程序
+    platforms: [windows]
     deps:
       - task: build
-    cmds:
-      - |-
-        wails3 tool msix \
-          --config "{{.ROOT_DIR}}/wails.json" \
-          --name "{{.APP_NAME}}" \
-          --executable "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" \
-          --arch "{{.ARCH}}" \
-          --out "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}-{{.ARCH}}.msix" \
-          {{if .CERT_PATH}}--cert "{{.CERT_PATH}}"{{end}} \
-          {{if .PUBLISHER}}--publisher "{{.PUBLISHER}}"{{end}} \
-          {{if .USE_MSIX_TOOL}}--use-msix-tool{{else}}--use-makeappx{{end}}
+        vars:
+          ARCH: '{{.ARCH}}'
+    dir: build/windows/installer
     vars:
-      ARCH: '{{.ARCH | default ARCH}}'
-      CERT_PATH: '{{.CERT_PATH | default ""}}'
-      PUBLISHER: '{{.PUBLISHER | default ""}}'
-      USE_MSIX_TOOL: '{{.USE_MSIX_TOOL | default "false"}}'
-
-  install:msix:tools:
-    summary: Installs tools required for MSIX packaging
+      TARGET_ARCH: '{{.ARCH | default ARCH}}'
+      INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
+    preconditions:
+      - sh: 'test "{{.INSTALL_SCOPE}}" = "user" || test "{{.INSTALL_SCOPE}}" = "machine"'
+        msg: "INSTALL_SCOPE 必须是 user 或 machine"
+      - sh: makensis /VERSION
+        msg: "未找到 makensis，请先安装 NSIS"
     cmds:
-      - wails3 tool msix-install-tools
+      - >-
+        makensis
+        -DAPP_NAME={{.APP_NAME}}
+        -DAPP_VERSION={{.RELEASE_VERSION}}
+        -DAPP_ARCH={{.TARGET_ARCH}}
+        -DINSTALL_SCOPE={{.INSTALL_SCOPE}}
+        -DAPP_EXE="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe"
+        -DOUTPUT_FILE="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}-{{.TARGET_ARCH}}-setup.exe"
+        project.nsi
 
-  run:
+  create:msix:
+    desc: 使用 Windows SDK 生成 MSIX 包
+    platforms: [windows]
+    deps:
+      - task: build
+        vars:
+          ARCH: '{{.ARCH}}'
+    vars:
+      TARGET_ARCH: '{{.ARCH | default ARCH}}'
+      MSIX_ARCH: '{{if eq .TARGET_ARCH "amd64"}}x64{{else if eq .TARGET_ARCH "386"}}x86{{else}}{{.TARGET_ARCH}}{{end}}'
+      PUBLISHER: '{{.PUBLISHER | default "CN=bw-lite"}}'
+    preconditions:
+      - sh: makeappx /?
+        msg: "未找到 makeappx，请安装 Windows SDK 并将其加入 PATH"
     cmds:
-      - '{{.BIN_DIR}}/{{.APP_NAME}}.exe'
+      - >-
+        powershell -NoProfile -Command
+        '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new();
+        $layout = Join-Path "{{.ROOT_DIR}}" "{{.BIN_DIR}}/msix-layout";
+        if (Test-Path -LiteralPath $layout) { Remove-Item -LiteralPath $layout -Recurse -Force };
+        New-Item -ItemType Directory -Force -Path (Join-Path $layout "Assets") | Out-Null;
+        Copy-Item -LiteralPath "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" -Destination $layout;
+        Add-Type -AssemblyName System.Drawing;
+        $source = [Drawing.Image]::FromFile("{{.ROOT_DIR}}/build/appicon.png");
+        $assets = @{
+          "StoreLogo.png" = @(50, 50); "Square44x44Logo.png" = @(44, 44);
+          "Square150x150Logo.png" = @(150, 150); "Wide310x150Logo.png" = @(310, 150)
+        };
+        foreach ($entry in $assets.GetEnumerator()) {
+          $width = $entry.Value[0]; $height = $entry.Value[1];
+          $bitmap = [Drawing.Bitmap]::new($width, $height);
+          $graphics = [Drawing.Graphics]::FromImage($bitmap);
+          $graphics.Clear([Drawing.Color]::Transparent);
+          $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic;
+          $scale = [Math]::Min($width / $source.Width, $height / $source.Height);
+          $drawWidth = [int]($source.Width * $scale); $drawHeight = [int]($source.Height * $scale);
+          $graphics.DrawImage($source, [int](($width - $drawWidth) / 2), [int](($height - $drawHeight) / 2), $drawWidth, $drawHeight);
+          $bitmap.Save((Join-Path $layout "Assets/$($entry.Key)"), [Drawing.Imaging.ImageFormat]::Png);
+          $graphics.Dispose(); $bitmap.Dispose()
+        };
+        $source.Dispose();
+        $manifest = Get-Content -LiteralPath "{{.ROOT_DIR}}/build/windows/msix/AppxManifest.xml" -Raw -Encoding UTF8;
+        $manifest = $manifest.Replace("__VERSION__", "{{.WINDOWS_VERSION}}").Replace("__ARCH__", "{{.MSIX_ARCH}}").Replace("__PUBLISHER__", "{{.PUBLISHER}}");
+        [IO.File]::WriteAllText((Join-Path $layout "AppxManifest.xml"), $manifest, [Text.UTF8Encoding]::new($false))'
+      - makeappx pack /d "{{.BIN_DIR}}/msix-layout" /p "{{.BIN_DIR}}/{{.APP_NAME}}-{{.TARGET_ARCH}}.msix" /o
 
   sign:
-    summary: Signs the Windows executable
-    desc: |
-      Signs the .exe with an Authenticode certificate.
-      Configure SIGN_CERTIFICATE or SIGN_THUMBPRINT in the vars section at the top of this file.
-      Password is retrieved from system keychain (run: wails3 setup signing)
-    deps:
-      - task: build
-    cmds:
-      - wails3 tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}.exe" {{if .SIGN_CERTIFICATE}}--certificate {{.SIGN_CERTIFICATE}}{{end}} {{if .SIGN_THUMBPRINT}}--thumbprint {{.SIGN_THUMBPRINT}}{{end}} {{if .TIMESTAMP_SERVER}}--timestamp {{.TIMESTAMP_SERVER}}{{end}}
+    desc: 使用 signtool 签名 Windows 产物
+    platforms: [windows]
+    vars:
+      INPUT: '{{.INPUT | default (printf "%s/%s.exe" .BIN_DIR .APP_NAME)}}'
     preconditions:
-      - sh: '[ -n "{{.SIGN_CERTIFICATE}}" ] || [ -n "{{.SIGN_THUMBPRINT}}" ]'
-        msg: "Either SIGN_CERTIFICATE or SIGN_THUMBPRINT is required. Set it in the vars section at the top of build/windows/Taskfile.yml"
+      - sh: signtool /?
+        msg: "未找到 signtool，请安装 Windows SDK 并将其加入 PATH"
+      - sh: 'test -n "{{.SIGN_CERTIFICATE}}" || test -n "{{.SIGN_THUMBPRINT}}"'
+        msg: "必须设置 SIGN_CERTIFICATE 或 SIGN_THUMBPRINT"
+    cmds:
+      - >-
+        signtool sign /fd SHA256
+        {{if .TIMESTAMP_SERVER}}/tr "{{.TIMESTAMP_SERVER}}" /td SHA256{{end}}
+        {{if .SIGN_CERTIFICATE}}/f "{{.SIGN_CERTIFICATE}}" {{if .CERT_PASSWORD}}/p "{{.CERT_PASSWORD}}"{{end}}{{else}}/sha1 "{{.SIGN_THUMBPRINT}}"{{end}}
+        "{{.INPUT}}"
 
   sign:installer:
-    summary: Signs the NSIS installer
-    desc: |
-      Creates and signs the NSIS installer.
-      Configure SIGN_CERTIFICATE or SIGN_THUMBPRINT in the vars section at the top of this file.
-      Password is retrieved from system keychain (run: wails3 setup signing)
+    desc: 生成并签名 NSIS 安装程序
+    platforms: [windows]
     deps:
-      - task: create:nsis:installer
+      - task: create:nsis
         vars:
-          INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
-    vars:
-      INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
+          ARCH: '{{.ARCH}}'
+          INSTALL_SCOPE: '{{.INSTALL_SCOPE}}'
     cmds:
-      - wails3 tool sign --input "build/windows/nsis/{{.APP_NAME}}-installer.exe" {{if .SIGN_CERTIFICATE}}--certificate {{.SIGN_CERTIFICATE}}{{end}} {{if .SIGN_THUMBPRINT}}--thumbprint {{.SIGN_THUMBPRINT}}{{end}} {{if .TIMESTAMP_SERVER}}--timestamp {{.TIMESTAMP_SERVER}}{{end}}
-    preconditions:
-      - sh: '[ -n "{{.SIGN_CERTIFICATE}}" ] || [ -n "{{.SIGN_THUMBPRINT}}" ]'
-        msg: "Either SIGN_CERTIFICATE or SIGN_THUMBPRINT is required. Set it in the vars section at the top of build/windows/Taskfile.yml"
+      - task: sign
+        vars:
+          INPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-{{.ARCH | default ARCH}}-setup.exe'
+
+  sign:msix:
+    desc: 生成并签名 MSIX 包
+    platforms: [windows]
+    deps:
+      - task: create:msix
+        vars:
+          ARCH: '{{.ARCH}}'
+    cmds:
+      - task: sign
+        vars:
+          INPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-{{.ARCH | default ARCH}}.msix'
+
+  run:
+    desc: 运行 Windows 构建产物
+    platforms: [windows]
+    cmds:
+      - '& "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'

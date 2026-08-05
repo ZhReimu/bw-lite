@@ -1,12 +1,8 @@
 // Package app 实现 bw-lite 的应用层逻辑与 Gio 原生 UI。
 //
 // 本文件定义 App 主结构，持有 Gio 窗口、Material 主题、UI 状态以及
-// 与 Vaultwarden、SSH Agent、会话管理相关的业务对象。所有与 Wails v3
-// 相关的代码已被替换为 Gio 原生 API：
-//   - *application.App / *application.WebviewWindow → *app.Window
-//   - a.app.Event.Emit(...)              → 直接修改 UI 状态后调用 window.Invalidate()
-//   - a.app.Quit()                       → 关闭窗口（触发 DestroyEvent 退出循环）
-//   - window.Show/Hide                   → window.Perform(system.ActionRaise) 等
+// 与 Vaultwarden、SSH Agent、会话管理相关的业务对象。界面状态变更后
+// 通过窗口失效通知触发重绘，窗口生命周期由 Gio 事件循环统一管理。
 package app
 
 import (
