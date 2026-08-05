@@ -297,8 +297,10 @@ func (a *BwAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Sign
 		return nil, fmt.Errorf("密钥已锁定: %s（请先解锁 Vault）", keyName)
 	}
 
-	// 关键修复：在持有锁的情况下记录授权，防止并发签名请求之间的竞态
-	if rememberAllow && approved {
+	// 关键修复：在持有锁的情况下记录授权，防止并发签名请求之间的竞态。
+	// 确认对话框可能持续较长时间，期间用户可以切换“记住授权”，
+	// 因此这里必须读取锁保护下的最新状态，不能继续使用确认前的快照。
+	if a.rememberAllow && approved {
 		a.autoApproved[fingerprint] = true
 		logger.Info("已记住密钥授权: %s (%s)", entry.Name, fingerprint)
 	}
