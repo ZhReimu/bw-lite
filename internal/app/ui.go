@@ -13,14 +13,17 @@
 package app
 
 import (
+	"bytes"
+	_ "embed"
 	"fmt"
+	"image"
 	"image/color"
+	"image/png"
 	"strings"
-	"time"
 
 	"gioui.org/app"
 	"gioui.org/font"
-	"gioui.org/io/key"
+	"gioui.org/font/gofont"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -46,6 +49,10 @@ const (
 
 // UIState 持有所有 UI 控件状态。除特别说明外，字段仅由 UI goroutine 访问。
 type UIState struct {
+	// --- 品牌资源 ---
+	logo    paint.ImageOp
+	hasLogo bool
+
 	// page 当前页面（PageAuto 表示根据状态自动判断）
 	page Page
 
@@ -86,6 +93,22 @@ type UIState struct {
 	showAbout     bool
 }
 
+//go:embed icon.png
+var embeddedAppIcon []byte
+
+var (
+	mdPrimary              = color.NRGBA{R: 0x1a, G: 0x73, B: 0xe8, A: 0xff}
+	mdSurface              = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	mdSurfaceContainer     = color.NRGBA{R: 0xf1, G: 0xf3, B: 0xf4, A: 0xff}
+	mdSurfaceContainerHigh = color.NRGBA{R: 0xe8, G: 0xea, B: 0xed, A: 0xff}
+	mdOnSurface            = color.NRGBA{R: 0x1f, G: 0x1f, B: 0x1f, A: 0xff}
+	mdOnSurfaceVariant     = color.NRGBA{R: 0x44, G: 0x47, B: 0x46, A: 0xff}
+	mdOutlineVariant       = color.NRGBA{R: 0xc4, G: 0xc7, B: 0xc5, A: 0xff}
+	mdError                = color.NRGBA{R: 0xb3, G: 0x26, B: 0x1e, A: 0xff}
+	mdErrorContainer       = color.NRGBA{R: 0xf9, G: 0xde, B: 0xdc, A: 0xff}
+	mdOnErrorContainer     = color.NRGBA{R: 0x41, G: 0x0e, B: 0x0b, A: 0xff}
+)
+
 // newUIState 创建并初始化 UI 状态。
 // 配置各输入框为单行模式，密码框启用掩码与回车提交。
 func newUIState() *UIState {
@@ -109,7 +132,27 @@ func newUIState() *UIState {
 	// 密钥列表垂直滚动
 	ui.keyList.Axis = layout.Vertical
 
+	if logo, err := png.Decode(bytes.NewReader(embeddedAppIcon)); err == nil {
+		ui.logo = paint.NewImageOp(logo)
+		ui.hasLogo = true
+	}
+
 	return ui
+}
+
+// newAppTheme 创建与 master 分支 Material Design 3 亮色主题一致的 Gio 主题。
+// Shaper 同时提供内嵌 Go 字体和系统字体回退，确保英文与中文都能正常显示。
+func newAppTheme() *material.Theme {
+	theme := material.NewTheme()
+	theme.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	theme.Palette = material.Palette{
+		Bg:         mdSurface,
+		Fg:         mdOnSurface,
+		ContrastBg: mdPrimary,
+		ContrastFg: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff},
+	}
+	theme.TextSize = unit.Sp(14)
+	return theme
 }
 
 // Run 启动 Gio 窗口事件循环。此方法阻塞直到窗口销毁。
@@ -117,17 +160,15 @@ func newUIState() *UIState {
 func (a *App) Run() {
 	// 创建 Gio 窗口与 Material 主题
 	a.window = new(app.Window)
-	a.theme = material.NewTheme()
-	// 使用 NoSystemFonts 避免在无系统字体的环境下出错；
-	// gofont 已作为默认集合内嵌，可渲染中文（基础字形）
-	a.theme.Shaper = text.NewShaper(text.NoSystemFonts())
+	a.theme = newAppTheme()
 	a.ui = newUIState()
 	a.menu = newMenuRefs()
 
 	// 配置窗口尺寸与标题
 	a.window.Option(
 		app.Size(unit.Dp(440), unit.Dp(640)),
-		app.MinSize(unit.Dp(380), unit.Dp(520)),
+		app.MinSize(unit.Dp(440), unit.Dp(640)),
+		app.MaxSize(unit.Dp(440), unit.Dp(640)),
 		app.Title("bw-lite"),
 	)
 
@@ -252,62 +293,94 @@ func (a *App) renderLogin(gtx layout.Context) layout.Dimensions {
 		a.ui.loginError = "已清除保存的登录配置"
 	}
 
-	inset := layout.UniformInset(unit.Dp(16))
-	return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			// 标题
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return material.H5(a.theme, "bw-lite 登录").Layout(gtx)
-				})
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
-			// 服务器地址
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.renderLabeledEditor(gtx, "服务器地址", &a.ui.serverInput, "https://vault.example.com")
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-			// 邮箱
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.renderLabeledEditor(gtx, "邮箱", &a.ui.emailInput, "user@example.com")
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-			// 密码
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.renderLabeledEditor(gtx, "主密码", &a.ui.passwordInput, "")
-			}),
-			// 2FA 区域
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !a.ui.needs2FA {
-					return layout.Dimensions{}
-				}
-				return a.renderTwoFactorArea(gtx)
-			}),
-			// 错误信息
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.renderError(gtx, a.ui.loginError)
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-			// 登录按钮 / 加载中提示
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if a.ui.loginLoading {
-					return layout.Center.Layout(gtx, material.Loader(a.theme).Layout)
-				}
-				btn := material.Button(a.theme, &a.ui.loginBtn, "登录")
-				btn.CornerRadius = unit.Dp(8)
-				return btn.Layout(gtx)
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-			// 清除保存的配置
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				btn := material.Button(a.theme, &a.ui.clearSessionBtn, "清除保存的配置")
-				btn.Background = transparentButtonBg(a.theme)
-				btn.Color = a.theme.Palette.Fg
-				btn.CornerRadius = unit.Dp(8)
-				return btn.Layout(gtx)
-			}),
-		)
+	return layout.UniformInset(unit.Dp(24)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(unit.Dp(360)))
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(a.renderBrandHeader),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(28)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.renderLabeledEditor(gtx, "服务器地址", &a.ui.serverInput, "https://vault.example.com")
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.renderLabeledEditor(gtx, "邮箱", &a.ui.emailInput, "user@example.com")
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.renderLabeledEditor(gtx, "主密码", &a.ui.passwordInput, "输入主密码")
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !a.ui.needs2FA {
+						return layout.Dimensions{}
+					}
+					return a.renderTwoFactorArea(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.renderError(gtx, a.ui.loginError)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(20)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if a.ui.loginLoading {
+						return layout.Center.Layout(gtx, material.Loader(a.theme).Layout)
+					}
+					enabled := strings.TrimSpace(a.ui.serverInput.Text()) != "" &&
+						strings.TrimSpace(a.ui.emailInput.Text()) != "" && a.ui.passwordInput.Text() != ""
+					btn := material.Button(a.theme, &a.ui.loginBtn, "登录")
+					btn.CornerRadius = unit.Dp(22)
+					btn.Inset = layout.Inset{Top: 12, Bottom: 12, Left: 24, Right: 24}
+					if !enabled {
+						btn.Background = color.NRGBA{R: 0x1c, G: 0x1b, B: 0x1f, A: 0x1f}
+						btn.Color = color.NRGBA{R: 0x1c, G: 0x1b, B: 0x1f, A: 0x61}
+						gtx = gtx.Disabled()
+					}
+					return btn.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if a.ui.serverInput.Text() == "" && a.ui.emailInput.Text() == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Top: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						btn := material.Button(a.theme, &a.ui.clearSessionBtn, "清除保存的登录配置")
+						btn.Background = color.NRGBA{}
+						btn.Color = mdPrimary
+						btn.CornerRadius = unit.Dp(20)
+						return btn.Layout(gtx)
+					})
+				}),
+			)
+		})
 	})
+}
+
+// renderBrandHeader 渲染与 master 登录页一致的图标、标题和副标题。
+func (a *App) renderBrandHeader(gtx layout.Context) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !a.ui.hasLogo {
+				return layout.Dimensions{}
+			}
+			size := gtx.Dp(unit.Dp(64))
+			gtx.Constraints.Min = image.Pt(size, size)
+			gtx.Constraints.Max = image.Pt(size, size)
+			return widget.Image{Src: a.ui.logo, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			title := material.H5(a.theme, "bw-lite")
+			title.TextSize = unit.Sp(28)
+			title.Color = mdOnSurface
+			return title.Layout(gtx)
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			subtitle := material.Body2(a.theme, "轻量级 Bitwarden SSH Agent")
+			subtitle.Color = mdOnSurfaceVariant
+			return subtitle.Layout(gtx)
+		}),
+	)
 }
 
 // renderTwoFactorArea 渲染二步验证输入区域。
@@ -458,22 +531,26 @@ func (a *App) renderMain(gtx layout.Context) layout.Dimensions {
 
 	state := a.GetState()
 
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		// 顶部菜单栏
-		layout.Rigid(a.renderMenuBar),
-		// 状态信息
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.renderStatusInfo(gtx, state)
-		}),
-		// 密钥列表（占据剩余空间）
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return a.renderKeyList(gtx, state)
-		}),
-		// 底部操作栏
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.renderMainActions(gtx, state)
-		}),
-	)
+	return layout.UniformInset(unit.Dp(16)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(a.renderMenuBar),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.renderStatusInfo(gtx, state)
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				label := material.Caption(a.theme, "SSH KEY 列表")
+				label.Color = mdOnSurfaceVariant
+				label.Font.Weight = font.Medium
+				return label.Layout(gtx)
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return a.renderKeyList(gtx, state)
+			}),
+		)
+	})
 }
 
 // handleMainEvents 处理主页面的按钮点击事件。
@@ -512,8 +589,7 @@ func (a *App) renderMenuBar(gtx layout.Context) layout.Dimensions {
 	if a.vault == nil {
 		return layout.Dimensions{}
 	}
-	inset := layout.Inset{Top: 4, Bottom: 4, Left: 8, Right: 8}
-	return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Spacing: layout.SpaceStart}.Layout(gtx,
 			// 记住授权复选框
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -544,10 +620,13 @@ func (a *App) renderMenuBar(gtx layout.Context) layout.Dimensions {
 func (a *App) menuButton(btn *widget.Clickable, text string, enabled bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		b := material.Button(a.theme, btn, text)
-		b.CornerRadius = unit.Dp(4)
-		b.Inset = layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}
+		b.CornerRadius = unit.Dp(18)
+		b.Inset = layout.Inset{Top: 8, Bottom: 8, Left: 8, Right: 8}
+		b.Background = color.NRGBA{}
+		b.Color = mdPrimary
+		b.TextSize = unit.Sp(13)
 		if !enabled {
-			b.Background = disabledButtonBg(a.theme)
+			b.Color = color.NRGBA{R: 0x1c, G: 0x1b, B: 0x1f, A: 0x61}
 		}
 		if !enabled {
 			gtx = gtx.Disabled()
@@ -558,29 +637,49 @@ func (a *App) menuButton(btn *widget.Clickable, text string, enabled bool) layou
 
 // renderStatusInfo 渲染状态信息（版本、Socket 路径、密钥数量）。
 func (a *App) renderStatusInfo(gtx layout.Context, state *State) layout.Dimensions {
-	inset := layout.Inset{Top: 8, Bottom: 8, Left: 16, Right: 16}
-	return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return material.Body1(a.theme, fmt.Sprintf("bw-lite v%s", state.Version)).Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if state.SocketPath == "" {
-					return material.Body2(a.theme, "SSH Agent 未启动").Layout(gtx)
-				}
-				return material.Body2(a.theme, "Socket: "+state.SocketPath).Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return material.Body2(a.theme, fmt.Sprintf("密钥数量: %d", state.KeyCount)).Layout(gtx)
-			}),
-		)
+	return roundedSurface(gtx, mdSurfaceContainer, unit.Dp(12), func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return layout.UniformInset(unit.Dp(14)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							status := "SSH Agent 已连接"
+							statusColor := color.NRGBA{R: 0x00, G: 0x6c, B: 0x4c, A: 0xff}
+							if state.SocketPath == "" {
+								status = "SSH Agent 未启动"
+								statusColor = mdError
+							}
+							label := material.Body1(a.theme, status)
+							label.Color = statusColor
+							label.Font.Weight = font.Medium
+							return label.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							count := material.Body2(a.theme, fmt.Sprintf("%d 个密钥", state.KeyCount))
+							count.Color = mdOnSurfaceVariant
+							return count.Layout(gtx)
+						}),
+					)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					value := fmt.Sprintf("bw-lite v%s", state.Version)
+					if state.SocketPath != "" {
+						value += "  ·  " + state.SocketPath
+					}
+					label := material.Caption(a.theme, value)
+					label.Color = mdOnSurfaceVariant
+					return label.Layout(gtx)
+				}),
+			)
+		})
 	})
 }
 
 // renderKeyList 渲染密钥列表。
 func (a *App) renderKeyList(gtx layout.Context, state *State) layout.Dimensions {
-	inset := layout.Inset{Left: 16, Right: 16}
-	return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return func(gtx layout.Context) layout.Dimensions {
 		if len(state.Keys) == 0 {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return material.Body1(a.theme, "暂无 SSH 密钥").Layout(gtx)
@@ -590,7 +689,7 @@ func (a *App) renderKeyList(gtx layout.Context, state *State) layout.Dimensions 
 			k := state.Keys[index]
 			return a.renderKeyItem(gtx, k)
 		})
-	})
+	}(gtx)
 }
 
 // renderKeyItem 渲染单个密钥条目。
@@ -598,41 +697,34 @@ func (a *App) renderKeyItem(gtx layout.Context, k KeyInfo) layout.Dimensions {
 	// 卡片背景
 	cardInset := layout.Inset{Top: 4, Bottom: 4}
 	return cardInset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		border := widget.Border{Color: borderColor(a.theme), CornerRadius: unit.Dp(4), Width: unit.Dp(1)}
+		border := widget.Border{Color: mdOutlineVariant, CornerRadius: unit.Dp(8), Width: unit.Dp(1)}
 		return border.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			inset := layout.UniformInset(unit.Dp(8))
-			return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					// 密钥名称
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						name := k.Name
-						if k.Favorite {
-							name = "★ " + name
-						}
-						lbl := material.Body1(a.theme, name)
-						lbl.Font.Weight = font.Bold
-						return lbl.Layout(gtx)
-					}),
-					// 指纹
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						fp := k.Fingerprint
-						if len(fp) > 32 {
-							fp = fp[:32] + "…"
-						}
-						return material.Body2(a.theme, fp).Layout(gtx)
-					}),
-				)
+			return roundedSurface(gtx, mdSurfaceContainer, unit.Dp(8), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Inset{Top: 12, Bottom: 12, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						// 密钥名称
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							name := k.Name
+							if k.Favorite {
+								name = "★ " + name
+							}
+							lbl := material.Body1(a.theme, name)
+							lbl.Font.Weight = font.Bold
+							return lbl.Layout(gtx)
+						}),
+						// 指纹
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							fp := k.Fingerprint
+							if len(fp) > 32 {
+								fp = fp[:32] + "…"
+							}
+							return material.Body2(a.theme, fp).Layout(gtx)
+						}),
+					)
+				})
 			})
 		})
-	})
-}
-
-// renderMainActions 渲染底部操作栏。
-func (a *App) renderMainActions(gtx layout.Context, state *State) layout.Dimensions {
-	inset := layout.Inset{Top: 8, Bottom: 8, Left: 16, Right: 16}
-	return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		_ = state
-		return layout.Dimensions{}
 	})
 }
 
@@ -659,36 +751,46 @@ func (a *App) renderUnlock(gtx layout.Context) layout.Dimensions {
 		a.ui.page = PageAuto
 	}
 
-	inset := layout.UniformInset(unit.Dp(16))
-	return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return material.H5(a.theme, "密码库已锁定").Layout(gtx)
-				})
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.renderLabeledEditor(gtx, "主密码", &a.ui.unlockInput, "")
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.renderError(gtx, a.ui.unlockError)
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				btn := material.Button(a.theme, &a.ui.unlockBtn, "解锁")
-				btn.CornerRadius = unit.Dp(8)
-				return btn.Layout(gtx)
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				btn := material.Button(a.theme, &a.ui.logoutFromUnlockBtn, "登出")
-				btn.Background = transparentButtonBg(a.theme)
-				btn.Color = a.theme.Palette.Fg
-				btn.CornerRadius = unit.Dp(8)
-				return btn.Layout(gtx)
-			}),
-		)
+	return layout.UniformInset(unit.Dp(24)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(unit.Dp(360)))
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					title := material.H5(a.theme, "密码库已锁定")
+					title.TextSize = unit.Sp(24)
+					return title.Layout(gtx)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					desc := material.Body2(a.theme, "输入主密码以重新加载私钥")
+					desc.Color = mdOnSurfaceVariant
+					return desc.Layout(gtx)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(28)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.renderLabeledEditor(gtx, "主密码", &a.ui.unlockInput, "输入主密码")
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.renderError(gtx, a.ui.unlockError)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(20)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					btn := material.Button(a.theme, &a.ui.unlockBtn, "解锁密码库")
+					btn.CornerRadius = unit.Dp(22)
+					btn.Inset = layout.Inset{Top: 12, Bottom: 12, Left: 24, Right: 24}
+					return btn.Layout(gtx)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					btn := material.Button(a.theme, &a.ui.logoutFromUnlockBtn, "登出")
+					btn.Background = color.NRGBA{}
+					btn.Color = mdPrimary
+					btn.CornerRadius = unit.Dp(20)
+					return btn.Layout(gtx)
+				}),
+			)
+		})
 	})
 }
 
@@ -856,20 +958,30 @@ func (a *App) renderAboutCard(gtx layout.Context) layout.Dimensions {
 
 // renderLabeledEditor 渲染带标签的输入框。
 func (a *App) renderLabeledEditor(gtx layout.Context, label string, editor *widget.Editor, hint string) layout.Dimensions {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Body2(a.theme, label)
-			lbl.Font.Weight = font.Medium
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			ed := material.Editor(a.theme, editor, hint)
-			ed.Color = a.theme.Palette.Fg
-			ed.HintColor = mutedColor(a.theme.Palette.Fg)
-			ed.TextSize = a.theme.TextSize
-			return ed.Layout(gtx)
-		}),
-	)
+	background := mdSurfaceContainerHigh
+	if gtx.Focused(editor) {
+		background = mdSurfaceContainer
+	}
+	return roundedSurface(gtx, background, unit.Dp(6), func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return layout.Inset{Top: 9, Bottom: 8, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					lbl := material.Caption(a.theme, label)
+					lbl.Font.Weight = font.Medium
+					lbl.Color = mdOnSurfaceVariant
+					return lbl.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					ed := material.Editor(a.theme, editor, hint)
+					ed.Color = mdOnSurface
+					ed.HintColor = color.NRGBA{R: 0x74, G: 0x77, B: 0x75, A: 0xff}
+					ed.TextSize = unit.Sp(16)
+					return ed.Layout(gtx)
+				}),
+			)
+		})
+	})
 }
 
 // renderError 渲染错误信息（空字符串时返回零尺寸）。
@@ -877,14 +989,35 @@ func (a *App) renderError(gtx layout.Context, msg string) layout.Dimensions {
 	if msg == "" {
 		return layout.Dimensions{}
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Body2(a.theme, msg)
-			lbl.Color = color.NRGBA{A: 0xff, R: 0xc6, G: 0x28, B: 0x28}
-			return lbl.Layout(gtx)
-		}),
-	)
+	return layout.Inset{Top: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return roundedSurface(gtx, mdErrorContainer, unit.Dp(12), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				lbl := material.Body2(a.theme, msg)
+				lbl.Color = mdOnErrorContainer
+				return lbl.Layout(gtx)
+			})
+		})
+	})
+}
+
+// roundedSurface 先测量内容，再在内容后方绘制圆角背景。
+func roundedSurface(gtx layout.Context, background color.NRGBA, radius unit.Dp, content layout.Widget) layout.Dimensions {
+	macro := op.Record(gtx.Ops)
+	dims := content(gtx)
+	call := macro.Stop()
+	r := gtx.Dp(radius)
+	clipStack := clip.RRect{
+		Rect: image.Rectangle{Max: dims.Size},
+		NE:   r,
+		NW:   r,
+		SE:   r,
+		SW:   r,
+	}.Push(gtx.Ops)
+	paint.Fill(gtx.Ops, background)
+	clipStack.Pop()
+	call.Add(gtx.Ops)
+	return dims
 }
 
 // fillRect 用指定颜色填充当前可绘制区域。
@@ -892,31 +1025,3 @@ func fillRect(gtx layout.Context, c color.NRGBA) {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	paint.Fill(gtx.Ops, c)
 }
-
-// transparentButtonBg 返回接近透明的按钮背景色。
-func transparentButtonBg(th *material.Theme) color.NRGBA {
-	return mutedColor(th.Palette.Fg)
-}
-
-// disabledButtonBg 返回禁用状态下的按钮背景色。
-func disabledButtonBg(th *material.Theme) color.NRGBA {
-	return mutedColor(th.Palette.ContrastBg)
-}
-
-// mutedColor 将颜色降低不透明度，呈现柔和效果。
-func mutedColor(c color.NRGBA) color.NRGBA {
-	return color.NRGBA{A: uint8(float32(c.A) * 0.3), R: c.R, G: c.G, B: c.B}
-}
-
-// borderColor 返回卡片边框颜色。
-func borderColor(th *material.Theme) color.NRGBA {
-	return mutedColor(th.Palette.Fg)
-}
-
-// registerQuitKey 注册 Ctrl+Q 退出快捷键（占位，Gio 需在 key.Filter 中处理）。
-func registerQuitKey() {
-	_ = time.Now // 保留 time 导入，便于后续扩展计时功能
-}
-
-// 确保 key 包被引用（用于后续扩展键盘快捷键）
-var _ key.Event
