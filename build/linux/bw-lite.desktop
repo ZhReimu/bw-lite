@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=bw-lite
+Comment=轻量级 Bitwarden SSH Agent
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/bw-lite %u
+Terminal=false
+Type=Application
+Icon=bw-lite
+Categories=Utility;
+StartupWMClass=bw-lite
+
