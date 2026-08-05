@@ -1,0 +1,26 @@
+version: '3'
+
+tasks:
+  build:
+    summary: 在 Linux 原生构建 Fyne 应用
+    platforms: [linux]
+    cmds:
+      - mkdir -p "{{.BIN_DIR}}"
+      - go build -trimpath -buildvcs=false -ldflags="-s -w -X main.Version={{.VERSION}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}" .
+    env:
+      CGO_ENABLED: 1
+      GOARCH: '{{.ARCH | default ARCH}}'
+
+  package:
+    summary: 使用 Fyne CLI 生成 Linux 发布归档
+    platforms: [linux]
+    deps: [build]
+    dir: '{{.BIN_DIR}}'
+    cmds:
+      - go run fyne.io/tools/cmd/fyne@{{.FYNE_TOOL_VERSION}} package --target linux --source-dir "{{.ROOT_DIR}}" --executable "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}" --name "{{.APP_NAME}}" --icon "{{.ROOT_DIR}}/build/appicon.png" --app-version "{{.RELEASE_VERSION}}" --release
+
+  run:
+    summary: 运行 Linux 构建产物
+    platforms: [linux]
+    cmds:
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}"'

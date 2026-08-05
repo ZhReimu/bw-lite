@@ -1,0 +1,27 @@
+version: '3'
+
+tasks:
+  build:
+    summary: 在 macOS 原生构建 Fyne 应用
+    platforms: [darwin]
+    cmds:
+      - mkdir -p "{{.BIN_DIR}}"
+      - go build -trimpath -buildvcs=false -ldflags="-s -w -X main.Version={{.VERSION}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}" .
+    env:
+      CGO_ENABLED: 1
+      GOARCH: '{{.ARCH | default ARCH}}'
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+
+  package:
+    summary: 使用 Fyne CLI 生成 macOS 应用包
+    platforms: [darwin]
+    deps: [build]
+    dir: '{{.BIN_DIR}}'
+    cmds:
+      - go run fyne.io/tools/cmd/fyne@{{.FYNE_TOOL_VERSION}} package --target darwin --source-dir "{{.ROOT_DIR}}" --executable "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}" --name "{{.APP_NAME}}" --icon "{{.ROOT_DIR}}/build/appicon.png" --app-id "{{.APP_ID}}" --app-version "{{.RELEASE_VERSION}}" --release
+
+  run:
+    summary: 运行 macOS 构建产物
+    platforms: [darwin]
+    cmds:
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}"'

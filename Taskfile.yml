@@ -1,0 +1,72 @@
+version: '3'
+
+vars:
+  APP_NAME: bw-lite
+  APP_ID: com.github.hakuro.bw-lite
+  BIN_DIR: bin
+  FYNE_TOOL_VERSION: v1.7.2
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  RELEASE_VERSION: '{{if regexMatch "[0-9]+\\.[0-9]+\\.[0-9]+" .VERSION}}{{regexFind "[0-9]+\\.[0-9]+\\.[0-9]+" .VERSION}}{{else}}0.0.0{{end}}'
+
+includes:
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  deps:
+    summary: 下载并整理 Go 模块依赖
+    cmds:
+      - go mod download
+      - go mod tidy
+
+  dev:
+    summary: 运行 Fyne 开发版本
+    cmds:
+      - go run . {{.CLI_ARGS}}
+
+  run:
+    summary: 运行当前平台已构建的程序
+    cmds:
+      - task: '{{OS}}:run'
+
+  build:
+    summary: 在当前操作系统原生构建程序
+    cmds:
+      - task: '{{OS}}:build'
+
+  package:
+    summary: 使用 Fyne CLI 打包当前操作系统产物
+    cmds:
+      - task: '{{OS}}:package'
+
+  test:
+    summary: 运行全部 Go 测试
+    cmds:
+      - go test ./...
+
+  vet:
+    summary: 运行 Go 静态检查
+    cmds:
+      - go vet ./...
+
+  fmt:
+    summary: 格式化 Go 代码
+    cmds:
+      - go fmt ./...
+
+  check:
+    summary: 运行测试和静态检查
+    cmds:
+      - task: test
+      - task: vet
+
+  clean:
+    summary: 清理构建与打包产物
+    cmds:
+      - go clean
+      - cmd: cmd /c "if exist {{.BIN_DIR}} rmdir /s /q {{.BIN_DIR}}"
+        platforms: [windows]
+      - cmd: rm -rf "{{.BIN_DIR}}"
+        platforms: [linux, darwin]

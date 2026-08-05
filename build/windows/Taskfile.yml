@@ -1,0 +1,31 @@
+version: '3'
+
+tasks:
+  build:
+    summary: 在 Windows 原生构建带图标和版本信息的 Fyne 应用
+    platforms: [windows]
+    cmds:
+      - cmd /c "if not exist {{.BIN_DIR}} mkdir {{.BIN_DIR}}"
+      - powershell -NoProfile -Command '$info = Get-Content -Raw -Encoding UTF8 "build/windows/versioninfo.json" | ConvertFrom-Json; $parts = "{{.RELEASE_VERSION}}".Split("."); $version = "{{.RELEASE_VERSION}}.0"; foreach ($fixed in @($info.FixedFileInfo.FileVersion, $info.FixedFileInfo.ProductVersion)) { $fixed.Major = [int]$parts[0]; $fixed.Minor = [int]$parts[1]; $fixed.Patch = [int]$parts[2]; $fixed.Build = 0 }; $info.StringFileInfo.FileVersion = $version; $info.StringFileInfo.ProductVersion = $version; $json = $info | ConvertTo-Json -Depth 20; [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build/windows/versioninfo.generated.json"), $json, [System.Text.UTF8Encoding]::new($false))'
+      - go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 {{.RESOURCE_FLAGS}} -icon "build/windows/icon.ico" -manifest "build/windows/app.exe.manifest" -o "bw_lite_windows_{{.TARGET_ARCH}}.syso" "build/windows/versioninfo.generated.json"
+      - go build -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui -X main.Version={{.VERSION}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe" .
+      - cmd /c "del /q bw_lite_windows_{{.TARGET_ARCH}}.syso build\windows\versioninfo.generated.json"
+    vars:
+      TARGET_ARCH: '{{.ARCH | default ARCH}}'
+      RESOURCE_FLAGS: '{{if eq .TARGET_ARCH "arm64"}}-arm -64{{else if eq .TARGET_ARCH "386"}}{{else}}-64{{end}}'
+    env:
+      CGO_ENABLED: 1
+      GOARCH: '{{.TARGET_ARCH}}'
+
+  package:
+    summary: 生成 Windows 发布可执行程序
+    platforms: [windows]
+    deps: [build]
+    cmds:
+      - echo "Windows 发布产物：{{.BIN_DIR}}/{{.APP_NAME}}.exe"
+
+  run:
+    summary: 运行 Windows 构建产物
+    platforms: [windows]
+    cmds:
+      - '& "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
