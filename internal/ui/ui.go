@@ -63,6 +63,7 @@ func NewControllerWithApp(backend Backend, application fyne.App) *Controller {
 	// 仅作为常驻托盘应用的辅助主窗口，不设置为 Master，避免抢占焦点或被当作主入口。
 	// 尺寸 380x640 接近 iPhone 竖屏比例，与 iOS 设置应用的视觉密度对齐。
 	c.window.Resize(fyne.NewSize(380, 640))
+	c.window.SetFixedSize(true)
 	c.window.CenterOnScreen()
 	c.window.SetCloseIntercept(c.window.Hide)
 
