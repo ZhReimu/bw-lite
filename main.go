@@ -38,6 +38,9 @@ func main() {
 	// 创建应用服务实例并注入版本号、日志级别
 	appService := bw.NewApp(Version)
 	appService.SetVerbose(verbose)
+	menuRefs := bw.BuildAppMenu(appService)
+	startTray := bw.BuildSystemTrayInto(appService, menuRefs)
+	startTray()
 
 	// 在新 goroutine 中运行 Gio 窗口事件循环
 	// app.Main() 会阻塞当前 goroutine（在桌面平台上），

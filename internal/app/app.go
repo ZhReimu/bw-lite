@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/app"
@@ -43,13 +44,12 @@ type App struct {
 	sessMgr *session.Manager
 
 	// 运行时状态
-	socketPath      string
-	locked          bool
-	remember        bool
-	verbose         bool
-	version         string
-	lightweightMode bool
-	forceClose      bool // 标记真正退出（而非最小化到托盘）
+	socketPath string
+	locked     bool
+	remember   bool
+	verbose    bool
+	version    string
+	forceClose atomic.Bool // 标记真正退出（而非隐藏到托盘）
 
 	// 签名确认相关（跨 goroutine 访问，由 signMu 保护）
 	signMu      sync.Mutex
@@ -61,41 +61,29 @@ type App struct {
 	agentCtx    context.Context
 	agentCancel context.CancelFunc
 
-	// quitOnce 确保退出逻辑只执行一次
-	quitOnce sync.Once
+	// 生命周期回调由系统托盘初始化时注入。
+	quitOnce     sync.Once
+	shutdownOnce sync.Once
+	trayStop     func()
+	exitProcess  func(int)
+
+	sessionLoadMu  sync.RWMutex
+	sessionLoadErr error
 }
 
 // NewApp 创建应用实例。
 func NewApp(version string) *App {
 	return &App{
-		sessMgr:    session.NewManager(),
-		version:    version,
-		signResult: make(chan bool, 1),
+		sessMgr:     session.NewManager(),
+		version:     version,
+		signResult:  make(chan bool, 1),
+		exitProcess: os.Exit,
 	}
 }
 
 // SetVerbose 设置调试日志级别。
 func (a *App) SetVerbose(verbose bool) {
 	a.verbose = verbose
-}
-
-// SetLightweightMode 设置轻量模式。
-// 在 Gio 原生 UI 下没有 WebView 资源需要释放，
-// 此方法仅保留为状态标记并同步菜单勾选。
-func (a *App) SetLightweightMode(enabled bool) {
-	a.lightweightMode = enabled
-	if a.menu != nil {
-		a.menu.setLightweight(enabled)
-	}
-}
-
-// EnterLightweightMode 进入轻量模式。
-// 在 Gio 下简化为：标记状态并最小化窗口以释放屏幕空间。
-func (a *App) EnterLightweightMode() {
-	a.SetLightweightMode(true)
-	if a.window != nil {
-		a.window.Perform(system.ActionMinimize)
-	}
 }
 
 // Startup 在窗口创建前调用，用于初始化资源。
@@ -105,15 +93,17 @@ func (a *App) Startup() {
 
 // Shutdown 在窗口销毁后调用，用于清理资源。
 func (a *App) Shutdown() {
-	if a.socketPath != "" {
-		sshagent.CleanupSocket(a.socketPath)
-	}
-	if a.agentCancel != nil {
-		a.agentCancel()
-		a.agentCancel = nil
-		a.agentCtx = nil
-	}
-	logger.Info("bw-lite 服务关闭")
+	a.shutdownOnce.Do(func() {
+		if a.socketPath != "" {
+			sshagent.CleanupSocket(a.socketPath)
+		}
+		if a.agentCancel != nil {
+			a.agentCancel()
+			a.agentCancel = nil
+			a.agentCtx = nil
+		}
+		logger.Info("bw-lite 服务关闭")
+	})
 }
 
 // --- 前端兼容数据类型（保留以维持 API 稳定） ---
@@ -176,14 +166,26 @@ type State struct {
 
 // GetSavedSession 获取保存的登录配置
 func (a *App) GetSavedSession() *LoginRequest {
+	saved, _ := a.LoadSavedSession()
+	return saved
+}
+
+// LoadSavedSession 读取保存的登录配置，并将读取错误交给界面反馈。
+func (a *App) LoadSavedSession() (*LoginRequest, error) {
 	saved, err := a.sessMgr.Load()
-	if err != nil || saved == nil {
-		return nil
+	a.sessionLoadMu.Lock()
+	a.sessionLoadErr = err
+	a.sessionLoadMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if saved == nil {
+		return nil, nil
 	}
 	return &LoginRequest{
 		ServerURL: saved.ServerURL,
 		Email:     saved.Email,
-	}
+	}, nil
 }
 
 // Login 登录 Vaultwarden
@@ -508,7 +510,19 @@ func (a *App) Logout() *State {
 
 // ClearSession 清除保存的登录配置
 func (a *App) ClearSession() error {
-	return a.sessMgr.Clear()
+	if err := a.sessMgr.Clear(); err != nil {
+		return err
+	}
+	a.sessionLoadMu.Lock()
+	a.sessionLoadErr = nil
+	a.sessionLoadMu.Unlock()
+	return nil
+}
+
+func (a *App) hasSessionLoadError() bool {
+	a.sessionLoadMu.RLock()
+	defer a.sessionLoadMu.RUnlock()
+	return a.sessionLoadErr != nil
 }
 
 // GetVersion 获取版本号
@@ -523,17 +537,19 @@ func (a *App) GetPlatform() string {
 
 // QuitApp 退出应用
 func (a *App) QuitApp() {
-	if a.socketPath != "" {
-		sshagent.CleanupSocket(a.socketPath)
-	}
-
-	// 设置 forceClose 标志，使窗口关闭逻辑不再拦截
-	a.forceClose = true
-
-	// 关闭 Gio 窗口（运行 Perform(ActionClose) 后窗口会发送 DestroyEvent）
-	if a.window != nil {
-		a.window.Perform(system.ActionClose)
-	}
+	a.quitOnce.Do(func() {
+		// 设置 forceClose 标志，使 Windows 关闭钩子不再将窗口隐藏到托盘。
+		a.forceClose.Store(true)
+		a.Shutdown()
+		if a.window != nil {
+			a.window.Perform(system.ActionClose)
+		}
+		if a.trayStop != nil {
+			a.trayStop()
+			return
+		}
+		a.exitProcess(0)
+	})
 }
 
 // ShowWindow 显示窗口并将其置于前台
@@ -541,13 +557,15 @@ func (a *App) ShowWindow() {
 	if a.window == nil {
 		return
 	}
-	// 将窗口提升到最前并居中
+	if a.showPlatformWindow() {
+		return
+	}
 	a.window.Perform(system.ActionRaise)
 }
 
-// HideWindow 隐藏窗口（最小化）
+// HideWindow 隐藏窗口；平台不支持真正隐藏时降级为最小化。
 func (a *App) HideWindow() {
-	if a.window != nil {
+	if a.window != nil && !a.hidePlatformWindow() {
 		a.window.Perform(system.ActionMinimize)
 	}
 }
@@ -587,7 +605,6 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	}()
 
 	// 将窗口弹出至前台并触发重绘以显示确认对话框
-	a.SetLightweightMode(false)
 	a.ShowWindow()
 	a.invalidate()
 
@@ -631,9 +648,21 @@ func (a *App) setPage(p Page) {
 	a.invalidate()
 }
 
-// emitTrayUpdate 原本用于通知托盘更新状态。
-// 在 Gio 原生 UI 下没有独立托盘，简化为触发重绘。
+// emitTrayUpdate 同步系统托盘中的登录和锁定状态。
 func (a *App) emitTrayUpdate(event string, data ...interface{}) {
+	if a.menu != nil && len(data) > 0 {
+		if value, ok := data[0].(bool); ok {
+			switch event {
+			case "lock-state":
+				a.menu.setLocked(value)
+			case "logged-in":
+				a.menu.setLoggedIn(value)
+				if value {
+					a.menu.setLocked(a.locked)
+				}
+			}
+		}
+	}
 	a.invalidate()
 }
 
@@ -647,6 +676,12 @@ func (a *App) emitMenuUpdate(loggedIn bool) {
 
 // completeLogin 登录成功后的处理，返回会话保存错误（不中断登录）
 func (a *App) completeLogin() error {
+	a.sessionLoadMu.RLock()
+	loadErr := a.sessionLoadErr
+	a.sessionLoadMu.RUnlock()
+	if loadErr != nil {
+		return fmt.Errorf("原会话配置无法解析，请先清除保存的登录配置")
+	}
 	sess := &session.Session{
 		ServerURL:              a.vault.GetServerURL(),
 		Email:                  a.vault.GetEmail(),

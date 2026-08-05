@@ -1,76 +1,138 @@
-// Package app 的 menu_tray.go 实现 Gio 原生 UI 下的菜单与托盘。
-//
-// 菜单使用窗口内的水平按钮栏（在 ui.go 的 renderMenuBar 中渲染）。
-// 系统托盘当前为 no-op，并保留 BuildSystemTrayInto 函数签名以维持内部 API 稳定。
-//
-// MenuRefs 持有菜单控件的引用，用于跨方法共享状态（如勾选、可见性）。
+// Package app 的 menu_tray.go 实现 Gio 窗口菜单状态与系统托盘。
 package app
 
 import (
+	"sync"
+
 	"gioui.org/widget"
+	"github.com/energye/systray"
 )
 
-// MenuRefs 持有菜单控件引用与状态。
-// 在 Gio 原生 UI 下，菜单项表现为 widget.Clickable / widget.Bool，
-// 由 ui.go 的 renderMenuBar 渲染为水平按钮栏。
+type openMenu uint8
+
+const (
+	menuClosed openMenu = iota
+	menuFile
+	menuHelp
+)
+
+// MenuRefs 持有窗口菜单控件、状态和托盘菜单项引用。
 type MenuRefs struct {
-	// 文件菜单项
-	rememberChk widget.Bool      // 记住授权（复选框）
-	quitBtn     widget.Clickable // 退出
+	fileBtn     widget.Clickable
+	helpBtn     widget.Clickable
+	dismissBtn  widget.Clickable
+	lockBtn     widget.Clickable
+	refreshBtn  widget.Clickable
+	logoutBtn   widget.Clickable
+	aboutBtn    widget.Clickable
+	quitBtn     widget.Clickable
+	rememberChk widget.Bool
+	open        openMenu
 
-	// 状态标记（由 setLoggedIn / setRemember / setLightweight 更新）
-	loggedIn    bool
-	remember    bool
-	lightweight bool
-
-	// 托盘相关（Gio 下未实现，保留字段）
-	appMenu any
+	mu         sync.RWMutex
+	loggedIn   bool
+	remember   bool
+	trayLock   *systray.MenuItem
+	trayUnlock *systray.MenuItem
 }
 
-// newMenuRefs 创建并初始化 MenuRefs。
-func newMenuRefs() *MenuRefs {
-	return &MenuRefs{}
-}
+func newMenuRefs() *MenuRefs { return &MenuRefs{} }
 
-// setLoggedIn 根据登录状态更新菜单项可见性。
-// 在 Gio 下菜单按钮的可见性由渲染逻辑根据 a.vault / a.locked 判断，
-// 此方法仅更新内部状态标记。
 func (r *MenuRefs) setLoggedIn(loggedIn bool) {
+	r.mu.Lock()
 	r.loggedIn = loggedIn
+	trayLock, trayUnlock := r.trayLock, r.trayUnlock
+	r.mu.Unlock()
+	if !loggedIn {
+		if trayLock != nil {
+			trayLock.Hide()
+		}
+		if trayUnlock != nil {
+			trayUnlock.Hide()
+		}
+	}
 }
 
-// setRemember 更新"记住授权"复选框的勾选状态。
 func (r *MenuRefs) setRemember(remember bool) {
+	r.mu.Lock()
 	r.remember = remember
+	r.mu.Unlock()
 	r.rememberChk.Value = remember
 }
 
-// setLightweight 更新"轻量模式"勾选状态。
-// 在 Gio 下轻量模式仅影响窗口最小化，此方法仅更新标记。
-func (r *MenuRefs) setLightweight(lightweight bool) {
-	r.lightweight = lightweight
+func (r *MenuRefs) state() (loggedIn, remember bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.loggedIn, r.remember
 }
 
-// BuildAppMenu 初始化由 UIState 渲染的菜单状态。
-//
-// 参数保留是为了兼容旧调用方；返回值为新建的 MenuRefs。
+func (r *MenuRefs) setLocked(locked bool) {
+	r.mu.RLock()
+	loggedIn, trayLock, trayUnlock := r.loggedIn, r.trayLock, r.trayUnlock
+	r.mu.RUnlock()
+	if trayLock == nil || trayUnlock == nil {
+		return
+	}
+	if !loggedIn {
+		trayLock.Hide()
+		trayUnlock.Hide()
+		return
+	}
+	if locked {
+		trayLock.Hide()
+		trayUnlock.Show()
+	} else {
+		trayLock.Show()
+		trayUnlock.Hide()
+	}
+}
+
+// BuildAppMenu 初始化窗口菜单状态。
 func BuildAppMenu(appService *App) *MenuRefs {
 	refs := newMenuRefs()
 	refs.setLoggedIn(false)
+	appService.menu = refs
 	return refs
 }
 
-// BuildSystemTrayInto 是系统托盘初始化入口。
-// Gio 原生 UI 当前未实现系统托盘（避免引入额外桌面依赖），
-// 此函数为 no-op，仅保留签名以维持 API 稳定。
-func BuildSystemTrayInto(appService *App, refs *MenuRefs) {
-	// Gio 原生 UI 下未实现系统托盘
-	// 系统托盘相关功能（如最小化到托盘、托盘菜单）暂不提供
-	// 如需恢复，可引入 fyne.io/systray 或 getlantern/systray
-}
+// BuildSystemTrayInto 创建系统托盘，并返回由 main 在 Gio 主循环前调用的启动函数。
+func BuildSystemTrayInto(appService *App, refs *MenuRefs) func() {
+	start, stop := systemTrayLoop(func() {
+		systray.SetIcon(trayIconBytes)
+		systray.SetTooltip("bw-lite SSH Agent")
 
-// RegisterMainWindowClosingHook 保留窗口关闭钩子的内部入口。
-// Gio 下窗口关闭由 DestroyEvent 处理，此函数为 no-op。
-func RegisterMainWindowClosingHook(appService *App) {
-	// Gio 下窗口关闭直接走 DestroyEvent，无需拦截
+		showItem := systray.AddMenuItem("打开主界面", "显示 bw-lite 主窗口")
+		systray.AddSeparator()
+		lockItem := systray.AddMenuItem("锁定密码库", "清除内存中的密码库密钥")
+		unlockItem := systray.AddMenuItem("解锁密码库", "打开主界面并解锁密码库")
+		systray.AddSeparator()
+		quitItem := systray.AddMenuItem("退出", "退出 bw-lite")
+
+		refs.mu.Lock()
+		refs.trayLock = lockItem
+		refs.trayUnlock = unlockItem
+		loggedIn := refs.loggedIn
+		refs.mu.Unlock()
+		if !loggedIn {
+			lockItem.Hide()
+			unlockItem.Hide()
+		} else {
+			refs.setLocked(appService.locked)
+		}
+
+		showWindow := func() { appService.ShowWindow() }
+		systray.SetOnClick(func(systray.IMenu) { showWindow() })
+		showItem.Click(showWindow)
+		lockItem.Click(func() {
+			appService.LockVault()
+		})
+		unlockItem.Click(func() {
+			appService.ShowWindow()
+		})
+		quitItem.Click(appService.QuitApp)
+	}, func() {
+		appService.exitProcess(0)
+	})
+	appService.trayStop = stop
+	return start
 }
