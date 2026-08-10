@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"bw-lite/internal/localdata"
 )
 
 // Session 登录配置数据
@@ -19,19 +21,30 @@ type Session struct {
 
 // Manager 会话管理器
 type Manager struct {
-	mu       sync.RWMutex
-	filePath string
+	mu             sync.RWMutex
+	filePath       string
+	legacyFilePath string
 }
 
 // NewManager 创建会话管理器
-// 会话文件保存在 ~/.bw-lite-session.json
+// 会话文件保存在可执行文件同级的 data/session.json。
 func NewManager() *Manager {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		home = "/tmp"
+		home = ""
 	}
+	legacyPath := ""
+	if home != "" {
+		legacyPath = filepath.Join(home, ".bw-lite-session.json")
+	}
+	return NewManagerAt(localdata.DefaultDir(), legacyPath)
+}
+
+// NewManagerAt 创建使用指定数据目录的会话管理器，主要用于测试。
+func NewManagerAt(dataDir, legacyFilePath string) *Manager {
 	return &Manager{
-		filePath: filepath.Join(home, ".bw-lite-session.json"),
+		filePath:       filepath.Join(dataDir, "session.json"),
+		legacyFilePath: legacyFilePath,
 	}
 }
 
@@ -45,33 +58,28 @@ func (m *Manager) Save(s *Session) error {
 		return fmt.Errorf("序列化会话失败: %w", err)
 	}
 
-	// 写入临时文件后重命名，确保原子性
-	tmpFile := m.filePath + ".tmp"
-	if err := os.WriteFile(tmpFile, data, 0600); err != nil {
-		// 写入失败时尝试清理可能部分写入的临时文件
-		os.Remove(tmpFile)
+	if err := localdata.AtomicWriteFile(m.filePath, data, 0600); err != nil {
 		return fmt.Errorf("写入会话文件失败: %w", err)
 	}
-
-	if err := os.Rename(tmpFile, m.filePath); err != nil {
-		os.Remove(tmpFile)
-		return fmt.Errorf("重命名会话文件失败: %w", err)
+	if m.legacyFilePath != "" && m.legacyFilePath != m.filePath {
+		if err := os.Remove(m.legacyFilePath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("删除旧会话文件失败: %w", err)
+		}
 	}
-
 	return nil
 }
 
 // Load 从文件加载会话配置
 func (m *Manager) Load() (*Session, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	data, err := os.ReadFile(m.filePath)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
+		if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("读取会话文件失败: %w", err)
 		}
-		return nil, fmt.Errorf("读取会话文件失败: %w", err)
+		return m.loadLegacy()
 	}
 
 	var s Session
@@ -82,6 +90,41 @@ func (m *Manager) Load() (*Session, error) {
 	return &s, nil
 }
 
+func (m *Manager) loadLegacy() (*Session, error) {
+	if m.legacyFilePath == "" || m.legacyFilePath == m.filePath {
+		return nil, nil
+	}
+	data, err := os.ReadFile(m.legacyFilePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("读取旧会话文件失败: %w", err)
+	}
+	var s Session
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil, fmt.Errorf("解析旧会话文件失败: %w", err)
+	}
+	if err := m.saveUnlocked(&s); err != nil {
+		return nil, fmt.Errorf("迁移旧会话文件失败: %w", err)
+	}
+	return &s, nil
+}
+
+func (m *Manager) saveUnlocked(s *Session) error {
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化会话失败: %w", err)
+	}
+	if err := localdata.AtomicWriteFile(m.filePath, data, 0600); err != nil {
+		return fmt.Errorf("写入会话文件失败: %w", err)
+	}
+	if err := os.Remove(m.legacyFilePath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("删除旧会话文件失败: %w", err)
+	}
+	return nil
+}
+
 // Clear 清除会话文件
 func (m *Manager) Clear() error {
 	m.mu.Lock()
@@ -90,6 +133,12 @@ func (m *Manager) Clear() error {
 	err := os.Remove(m.filePath)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("清除会话文件失败: %w", err)
+	}
+	if m.legacyFilePath != "" {
+		err = os.Remove(m.legacyFilePath)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("清除旧会话文件失败: %w", err)
+		}
 	}
 	return nil
 }
