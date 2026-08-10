@@ -438,6 +438,15 @@ html, body {
   background: var(--md-primary-container);
   border-color: var(--md-primary);
 }
+.btn-ghost:disabled {
+  background: rgba(28, 27, 31, 0.12);
+  color: rgba(28, 27, 31, 0.38);
+  border-color: rgba(28, 27, 31, 0.12);
+  cursor: not-allowed;
+}
+.btn-ghost:disabled::after {
+  display: none;
+}
 
 .btn-sm {
   padding: 6px 16px;

@@ -272,14 +272,13 @@ function handleLogout() {
           type="button"
           class="btn btn-ghost edge-import-btn"
           :disabled="edgeImporting || loginSubmitting || !serverURL || !email || !password"
+          title="只读访问 data/edge-bitwarden-cache，仅支持 Bitwarden Edge 2026.7.0 快照"
           @click.prevent="importEdge"
         >
           <span v-if="edgeImporting" class="btn-spinner"></span>
           {{ edgeImporting ? '正在使用主密码解锁并导入...' : '从 Edge 缓存导入' }}
         </button>
-        <p class="edge-import-help">
-          {{ edgeImporting ? '主密码派生可能需要几秒钟，请稍候' : '只读访问 data/edge-bitwarden-cache，仅支持 Bitwarden Edge 2026.7.0 快照' }}
-        </p>
+        <p v-if="edgeImporting" class="edge-import-help">主密码派生可能需要几秒钟，请稍候</p>
       </form>
 
       <!-- 二步验证表单 -->
