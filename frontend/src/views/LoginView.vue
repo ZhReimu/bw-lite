@@ -6,6 +6,7 @@ const props = defineProps<{
   savedServerURL?: string
   savedEmail?: string
   error?: string
+  loginSubmitting?: boolean
   edgeImporting?: boolean
   loggingOut?: boolean
   twoFactor?: {
@@ -24,10 +25,8 @@ const emit = defineEmits<{
 const serverURL = ref('')
 const email = ref('')
 const password = ref('')
-const submitting = ref(false)
 const showPassword = ref(false)
 const twoFactorToken = ref('')
-const twoFactorSubmitting = ref(false)
 const rememberTwoFactor = ref(true)
 const selectedTwoFactorProvider = ref<number | null>(null)
 const emailCodeSending = ref(false)
@@ -115,14 +114,11 @@ async function sendEmailCode() {
 
 async function submit() {
   if (!serverURL.value || !email.value || !password.value) return
-  submitting.value = true
   emit('login', {
     serverURL: serverURL.value,
     email: email.value,
     password: password.value,
   })
-  // 父组件处理完登录后会更新状态，这里延迟重置 submitting
-  setTimeout(() => { submitting.value = false }, 2000)
 }
 
 async function importEdge() {
@@ -138,13 +134,11 @@ async function submitTwoFactor() {
   const provider = getSelectedProvider()
   if (!provider || !provider.supportsCode || !twoFactorToken.value) return
   selectedTwoFactorProvider.value = provider.id
-  twoFactorSubmitting.value = true
   emit('twoFactor', {
     provider: provider.id,
     token: twoFactorToken.value,
     remember: rememberTwoFactor.value,
   })
-  setTimeout(() => { twoFactorSubmitting.value = false }, 2000)
 }
 
 function handleLogout() {
@@ -268,25 +262,20 @@ function handleLogout() {
         <button
           type="submit"
           class="btn btn-primary login-btn"
-          :disabled="submitting || !serverURL || !email || !password"
+          :disabled="loginSubmitting || !serverURL || !email || !password"
         >
-          <span v-if="submitting" class="btn-spinner"></span>
-          {{ submitting ? '登录中...' : '登录' }}
+          <span v-if="loginSubmitting" class="btn-spinner"></span>
+          {{ loginSubmitting ? '登录中...' : '登录' }}
         </button>
-
-        <div class="edge-import-requirement">
-          <strong>从 Edge 导入前必须填写登录主密码</strong>
-          <span>请输入该 Bitwarden/Vaultwarden 账号的登录主密码，不是 Edge PIN、Windows Hello、验证码或系统密码。</span>
-        </div>
 
         <button
           type="button"
           class="btn btn-ghost edge-import-btn"
-          :disabled="edgeImporting || submitting || !serverURL || !email || !password"
+          :disabled="edgeImporting || loginSubmitting || !serverURL || !email || !password"
           @click.prevent="importEdge"
         >
           <span v-if="edgeImporting" class="btn-spinner"></span>
-          {{ edgeImporting ? '正在使用主密码解锁并导入...' : '使用主密码从 Edge 缓存导入' }}
+          {{ edgeImporting ? '正在使用主密码解锁并导入...' : '从 Edge 缓存导入' }}
         </button>
         <p class="edge-import-help">
           {{ edgeImporting ? '主密码派生可能需要几秒钟，请稍候' : '只读访问 data/edge-bitwarden-cache，仅支持 Bitwarden Edge 2026.7.0 快照' }}
@@ -361,10 +350,10 @@ function handleLogout() {
         <button
           type="submit"
           class="btn btn-primary login-btn"
-          :disabled="twoFactorSubmitting || !getSelectedProvider()?.supportsCode || !twoFactorToken"
+          :disabled="loginSubmitting || !getSelectedProvider()?.supportsCode || !twoFactorToken"
         >
-          <span v-if="twoFactorSubmitting" class="btn-spinner"></span>
-          {{ twoFactorSubmitting ? '验证中...' : '完成登录' }}
+          <span v-if="loginSubmitting" class="btn-spinner"></span>
+          {{ loginSubmitting ? '验证中...' : '完成登录' }}
         </button>
       </form>
 
@@ -378,10 +367,6 @@ function handleLogout() {
           </svg>
           {{ loggingOut ? '登出中...' : '登出' }}
         </button>
-      </div>
-
-      <div class="login-footer">
-        <p>密码不会保存到磁盘；Edge 导入仅读取 data/edge-bitwarden-cache</p>
       </div>
     </div>
   </div>
@@ -679,24 +664,6 @@ function handleLogout() {
   border: 1px solid var(--md-outline-variant);
 }
 
-.edge-import-requirement {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  margin-top: -4px;
-  border-radius: 10px;
-  background: var(--md-surface-container);
-  color: var(--md-on-surface-variant);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.edge-import-requirement strong {
-  color: var(--md-on-surface);
-  font-size: 12px;
-}
-
 .edge-import-help {
   margin-top: -12px;
   color: var(--md-on-surface-variant);
@@ -733,18 +700,6 @@ function handleLogout() {
 .btn-icon {
   width: 18px;
   height: 18px;
-}
-
-.login-footer {
-  margin-top: 12px;
-  padding-bottom: 8px;
-  text-align: center;
-}
-
-.login-footer p {
-  font-size: 12px;
-  color: var(--md-on-surface-variant);
-  letter-spacing: 0.4px;
 }
 
 @keyframes spin {

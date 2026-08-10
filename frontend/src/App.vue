@@ -11,6 +11,7 @@ const error = ref('')
 const verbose = ref(false)
 const twoFactor = ref<any>(null)
 const pendingLogin = ref<any>(null)
+const loginSubmitting = ref(false)
 const edgeImporting = ref(false)
 const loggingOut = ref(false)
 const notice = ref('')
@@ -21,6 +22,7 @@ async function handleLogin(req: { serverURL: string; email: string; password: st
   notice.value = ''
   twoFactor.value = null
   pendingLogin.value = req
+  loginSubmitting.value = true
   try {
     const resp = await App.Login(req)
     if (resp.success) {
@@ -39,6 +41,8 @@ async function handleLogin(req: { serverURL: string; email: string; password: st
   } catch (e: any) {
     error.value = e.message || '登录失败'
     pendingLogin.value = null
+  } finally {
+    loginSubmitting.value = false
   }
 }
 
@@ -77,6 +81,7 @@ async function handleTwoFactor(req: { provider: number; token: string; remember:
   }
 
   error.value = ''
+  loginSubmitting.value = true
   try {
     const resp = await App.Login({
       ...pendingLogin.value,
@@ -100,6 +105,8 @@ async function handleTwoFactor(req: { provider: number; token: string; remember:
     }
   } catch (e: any) {
     error.value = e.message || '二步验证失败'
+  } finally {
+    loginSubmitting.value = false
   }
 }
 
@@ -215,6 +222,7 @@ function handleError(msg: string) {
       :saved-email="state?.email"
       :error="error"
       :two-factor="twoFactor"
+      :login-submitting="loginSubmitting"
       :edge-importing="edgeImporting"
       :logging-out="loggingOut"
       @login="handleLogin"

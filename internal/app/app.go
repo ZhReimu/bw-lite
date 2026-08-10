@@ -264,7 +264,6 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 				a.cacheSource = cache.Source
 				a.lastSyncedAt = cache.SyncedAt
 				sessionErr := a.completeLogin()
-				a.emitMenuUpdate(true)
 				resp = LoginResponse{Success: true}
 				if sessionErr != nil {
 					resp.Error = "离线登录成功，但保存登录配置失败: " + sessionErr.Error()
@@ -283,7 +282,6 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	a.offline = false
 	a.cacheSource = vaultcache.SourceRemote
 	sessionErr := a.completeLogin()
-	a.emitMenuUpdate(true)
 
 	resp = LoginResponse{Success: true}
 	if sessionErr != nil {
@@ -356,7 +354,6 @@ func (a *App) ImportEdgeCache(req LoginRequest) LoginResponse {
 	if err := a.completeLogin(); err != nil {
 		return LoginResponse{Success: true, Error: "导入成功，但保存登录配置失败: " + err.Error(), ImportedKeys: len(keys), OrganizationSkipped: result.OrganizationSkipped}
 	}
-	a.emitMenuUpdate(true)
 	return LoginResponse{Success: true, ImportedKeys: len(keys), OrganizationSkipped: result.OrganizationSkipped}
 }
 
@@ -395,6 +392,9 @@ func (a *App) LoadKeys() (state *State) {
 			n := runtime.Stack(buf, false)
 			logger.Error("LoadKeys panic: %v\nStack:\n%s", r, string(buf[:n]))
 			state = &State{LoggedIn: true, Locked: true, Version: a.version}
+		}
+		if a.vault != nil {
+			a.emitMenuUpdate(true)
 		}
 	}()
 
