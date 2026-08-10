@@ -2,7 +2,7 @@ version: '3'
 
 vars:
   APP_NAME: "bw-lite"
-  BIN_DIR: "bin"
+  BIN_DIR: "build/bin"
   VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
   SEMVER_TAG:

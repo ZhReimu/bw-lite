@@ -1,6 +1,14 @@
 version: '3'
 
 tasks:
+  prepare:bin:
+    internal: true
+    cmds:
+      - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.BIN_DIR}}' | Out-Null"
+        platforms: [windows]
+      - cmd: mkdir -p "{{.BIN_DIR}}"
+        platforms: [linux, darwin]
+
   go:mod:tidy:
     summary: Runs `go mod tidy`
     internal: true
@@ -232,6 +240,7 @@ tasks:
       Server mode runs as a pure HTTP server without native GUI dependencies.
       Usage: task build:server
     deps:
+      - task: prepare:bin
       - task: build:frontend
         vars:
           BUILD_FLAGS:
