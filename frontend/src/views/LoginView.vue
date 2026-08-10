@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   login: [req: { serverURL: string; email: string; password: string }]
+  importEdge: [req: { serverURL: string; email: string; password: string }]
   twoFactor: [req: { provider: number; token: string; remember: boolean }]
   logout: []
 }>()
@@ -22,6 +23,7 @@ const serverURL = ref('')
 const email = ref('')
 const password = ref('')
 const submitting = ref(false)
+const importingEdge = ref(false)
 const showPassword = ref(false)
 const twoFactorToken = ref('')
 const twoFactorSubmitting = ref(false)
@@ -111,6 +113,17 @@ async function submit() {
   })
   // 父组件处理完登录后会更新状态，这里延迟重置 submitting
   setTimeout(() => { submitting.value = false }, 2000)
+}
+
+async function importEdge() {
+  if (!serverURL.value || !email.value || !password.value) return
+  importingEdge.value = true
+  emit('importEdge', {
+    serverURL: serverURL.value,
+    email: email.value,
+    password: password.value,
+  })
+  setTimeout(() => { importingEdge.value = false }, 2000)
 }
 
 async function submitTwoFactor() {
@@ -257,6 +270,16 @@ async function handleLogout() {
           <span v-if="submitting" class="btn-spinner"></span>
           {{ submitting ? '登录中...' : '登录' }}
         </button>
+
+        <button
+          type="button"
+          class="btn btn-ghost edge-import-btn"
+          :disabled="importingEdge || submitting || !serverURL || !email || !password"
+          @click="importEdge"
+        >
+          <span v-if="importingEdge" class="btn-spinner"></span>
+          {{ importingEdge ? '导入中...' : '从 Edge 缓存导入' }}
+        </button>
       </form>
 
       <!-- 二步验证表单 -->
@@ -347,7 +370,7 @@ async function handleLogout() {
       </div>
 
       <div class="login-footer">
-        <p>密码不会保存到磁盘，每次启动需重新输入</p>
+        <p>密码不会保存到磁盘；Edge 导入仅读取 data/edge-bitwarden-cache</p>
       </div>
     </div>
   </div>

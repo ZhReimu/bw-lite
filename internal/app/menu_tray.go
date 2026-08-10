@@ -59,8 +59,7 @@ func BuildAppMenu(app *application.App, appService *App, window *application.Web
 	refs.mRefreshKeys = fileMenu.Add("刷新密钥列表").
 		SetAccelerator("CmdOrCtrl+r").
 		OnClick(func(ctx *application.Context) {
-			state := appService.GetState()
-			app.Event.Emit("state-changed", state)
+			app.Event.Emit("request-refresh")
 		})
 
 	refs.mLogout = fileMenu.Add("登出").

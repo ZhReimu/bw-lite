@@ -24,6 +24,15 @@ const keyMenuOffset = 8
 // 签名确认对话框
 const signDialogVisible = ref(false)
 const signRequest = ref<any>(null)
+const refreshDialogVisible = ref(false)
+const refreshPassword = ref('')
+const refreshToken = ref('')
+const refreshSubmitting = ref(false)
+const refreshChallenge = ref<any>(null)
+const refreshProvider = ref<number | null>(null)
+const refreshRemember = ref(true)
+const refreshEmailSending = ref(false)
+const refreshEmailSent = ref(false)
 
 // 事件取消函数
 const unsubs: (() => void)[] = []
@@ -32,20 +41,108 @@ const isMounted = ref(false)
 const statusText = computed(() => {
   if (!props.state?.loggedIn) return '未登录'
   if (props.state?.locked) return '已锁定'
+  if (props.state?.offline) return '离线缓存'
   return '运行中'
 })
 
 const statusBadge = computed(() => {
-  if (props.state?.locked) return 'badge-warning'
+  if (props.state?.locked || props.state?.offline) return 'badge-warning'
   return 'badge-success'
 })
 
+const lastSyncedText = computed(() => {
+  if (!props.state?.lastSyncedAt) return ''
+  return new Date(props.state.lastSyncedAt).toLocaleString()
+})
+
 async function refresh() {
+  if (props.state?.offline) {
+    openRefreshDialog()
+    return
+  }
   try {
-    const s = await App.GetState()
-    emit('update:state', s)
+    const resp = await App.RefreshKeys({})
+    if (!resp.success) {
+      localError.value = resp.error || '刷新失败'
+      if (resp.error?.includes('主密码') || resp.error?.includes('认证失败')) {
+        openRefreshDialog()
+      }
+      return
+    }
+    emit('update:state', await App.GetState())
+    localError.value = resp.error || ''
   } catch (e: any) {
     localError.value = e.message
+  }
+}
+
+function openRefreshDialog() {
+  refreshDialogVisible.value = true
+  refreshChallenge.value = null
+  refreshToken.value = ''
+  setTimeout(() => document.getElementById('refresh-password')?.focus(), 100)
+}
+
+function closeRefreshDialog() {
+  if (refreshSubmitting.value) return
+  refreshDialogVisible.value = false
+  refreshPassword.value = ''
+  refreshToken.value = ''
+  refreshChallenge.value = null
+}
+
+async function sendRefreshEmailCode() {
+  if (!refreshPassword.value || !props.state?.serverURL || !props.state?.email) return
+  refreshEmailSending.value = true
+  try {
+    await App.SendTwoFactorEmail({
+      serverURL: props.state.serverURL,
+      email: props.state.email,
+      password: refreshPassword.value,
+    })
+    refreshEmailSent.value = true
+  } catch (e: any) {
+    localError.value = e.message || '发送邮箱验证码失败'
+  } finally {
+    refreshEmailSending.value = false
+  }
+}
+
+async function submitRefresh() {
+  if (!refreshPassword.value) return
+  refreshSubmitting.value = true
+  localError.value = ''
+  try {
+    const resp = await App.RefreshKeys({
+      password: refreshPassword.value,
+      hasTwoFactorRequest: !!refreshChallenge.value,
+      twoFactorProvider: refreshProvider.value ?? 0,
+      twoFactorToken: refreshToken.value,
+      rememberTwoFactor: refreshRemember.value,
+    })
+    if (resp.needs2FA) {
+      refreshChallenge.value = resp
+      const providers = resp.twoFactorProviders || []
+      refreshProvider.value = resp.defaultTwoFactorProvider
+        ?? providers.find((provider: any) => provider.supportsCode)?.id
+        ?? providers[0]?.id
+      refreshToken.value = ''
+      refreshEmailSent.value = false
+      return
+    }
+    if (!resp.success) {
+      localError.value = resp.error || '刷新失败'
+      return
+    }
+    emit('update:state', await App.GetState())
+    refreshDialogVisible.value = false
+    refreshPassword.value = ''
+    refreshToken.value = ''
+    refreshChallenge.value = null
+  } catch (e: any) {
+    localError.value = e.message || '刷新失败'
+  } finally {
+    refreshSubmitting.value = false
   }
 }
 
@@ -208,6 +305,11 @@ function onRequestUnlock() {
   }, 200)
 }
 
+function onRequestRefresh() {
+  if (!isMounted.value) return
+  refresh()
+}
+
 function onUnlockError(event: any) {
   if (!isMounted.value) return
   localError.value = event.data
@@ -219,6 +321,7 @@ onMounted(() => {
   unsubs.push(Events.On('sign-request-done', onSignRequestDone))
   unsubs.push(Events.On('state-changed', onStateChange))
   unsubs.push(Events.On('request-unlock', onRequestUnlock))
+  unsubs.push(Events.On('request-refresh', onRequestRefresh))
   unsubs.push(Events.On('unlock-error', onUnlockError))
   document.addEventListener('click', dismissKeyMenu)
   window.addEventListener('scroll', dismissKeyMenu, true)
@@ -256,8 +359,18 @@ const displayError = computed(() => props.error || localError.value)
         <span class="badge" :class="statusBadge">{{ statusText }}</span>
       </div>
       <div class="status-right">
+        <button class="icon-btn refresh-btn" type="button" title="刷新远端密钥" @click="refresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
+            <polyline points="23 4 23 10 17 10"/>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+        </button>
         <span class="key-count">{{ state?.keyCount || 0 }} 个密钥</span>
       </div>
+    </div>
+
+    <div v-if="state?.offline && lastSyncedText" class="cache-meta">
+      正在使用 {{ state.cacheSource === 'edge' ? 'Edge 导入缓存' : '本地缓存' }}，最近同步：{{ lastSyncedText }}
     </div>
 
     <!-- 错误提示 - Material Design Banner -->
@@ -413,6 +526,49 @@ const displayError = computed(() => props.error || localError.value)
 
     <!-- 签名确认对话框 - Material Design Dialog -->
     <Teleport to="body">
+      <div v-if="refreshDialogVisible" class="dialog-overlay" @click.self="closeRefreshDialog">
+        <form class="dialog-card" @submit.prevent="submitRefresh">
+          <div class="dialog-header">
+            <h3 class="dialog-title">恢复在线同步</h3>
+          </div>
+          <div class="dialog-body">
+            <div class="md-field">
+              <input id="refresh-password" v-model="refreshPassword" class="md-input" type="password" placeholder=" " required autocomplete="current-password" />
+              <label class="md-floating-label" for="refresh-password">主密码</label>
+            </div>
+            <template v-if="refreshChallenge">
+              <div v-if="refreshChallenge.twoFactorProviders?.length > 1" class="md-field">
+                <select v-model.number="refreshProvider" class="md-input md-select">
+                  <option v-for="provider in refreshChallenge.twoFactorProviders" :key="provider.id" :value="provider.id" :disabled="!provider.supportsCode">
+                    {{ provider.name }}
+                  </option>
+                </select>
+                <label class="md-floating-label always-float">验证方式</label>
+              </div>
+              <div class="md-field">
+                <input v-model="refreshToken" class="md-input" type="text" placeholder=" " required autocomplete="one-time-code" />
+                <label class="md-floating-label">验证码</label>
+              </div>
+              <button v-if="refreshProvider === 1" class="btn btn-text" type="button" :disabled="refreshEmailSending" @click="sendRefreshEmailCode">
+                {{ refreshEmailSending ? '发送中...' : (refreshEmailSent ? '重新发送邮箱验证码' : '发送邮箱验证码') }}
+              </button>
+              <label class="remember-row">
+                <input v-model="refreshRemember" type="checkbox" />
+                <span>记住此设备</span>
+              </label>
+            </template>
+          </div>
+          <div class="dialog-actions">
+            <button class="btn btn-text btn-dialog" type="button" @click="closeRefreshDialog">取消</button>
+            <button class="btn btn-primary btn-dialog" type="submit" :disabled="refreshSubmitting || !refreshPassword || (!!refreshChallenge && !refreshToken)">
+              {{ refreshSubmitting ? '同步中...' : (refreshChallenge ? '完成验证' : '重新登录并同步') }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
       <div v-if="signDialogVisible" class="dialog-overlay" @click.self="denySign">
         <div class="dialog-card">
           <div class="dialog-header">
@@ -476,6 +632,24 @@ const displayError = computed(() => props.error || localError.value)
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.refresh-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.cache-meta {
+  margin-top: -4px;
+  padding: 0 4px;
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
 }
 
 .status-icon {

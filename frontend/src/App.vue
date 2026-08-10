@@ -38,6 +38,25 @@ async function handleLogin(req: { serverURL: string; email: string; password: st
   }
 }
 
+async function handleEdgeImport(req: { serverURL: string; email: string; password: string }) {
+  error.value = ''
+  try {
+    const resp = await App.ImportEdgeCache(req)
+    if (!resp.success) {
+      error.value = resp.error || 'Edge 缓存导入失败'
+      return
+    }
+    await afterLogin()
+    if (resp.error) {
+      error.value = resp.error
+    } else if (resp.organizationSkipped) {
+      error.value = `已导入 ${resp.importedKeys || 0} 个个人 SSH Key，跳过 ${resp.organizationSkipped} 个组织 SSH Key`
+    }
+  } catch (e: any) {
+    error.value = e.message || 'Edge 缓存导入失败'
+  }
+}
+
 // 二步验证处理
 async function handleTwoFactor(req: { provider: number; token: string; remember: boolean }) {
   if (!pendingLogin.value) {
@@ -182,6 +201,7 @@ function handleError(msg: string) {
       :error="error"
       :two-factor="twoFactor"
       @login="handleLogin"
+      @import-edge="handleEdgeImport"
       @two-factor="handleTwoFactor"
       @logout="handleLogout"
     />

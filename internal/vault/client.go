@@ -2,8 +2,8 @@ package vault
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"bw-lite/internal/crypto"
 	"bw-lite/internal/logger"
@@ -91,7 +92,45 @@ type Client struct {
 	kdfMem                 uint32 // Argon2 内存（KB）
 	kdfPara                uint32 // Argon2 并行度
 	twoFactorRememberToken string // 2FA 记住令牌
+	encryptedUserKey       string // 主密钥加密的用户密钥，用于生成离线缓存
 }
+
+// KDFConfig 描述 Bitwarden 主密钥派生参数。
+type KDFConfig struct {
+	Type        int
+	Iterations  int
+	Memory      uint32
+	Parallelism uint32
+}
+
+// LoginMaterial 是离线解锁所需的服务端密文材料。
+type LoginMaterial struct {
+	KDF              KDFConfig
+	EncryptedUserKey string
+}
+
+// HTTPError 表示服务端返回的非成功状态码。
+type HTTPError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *HTTPError) Error() string { return e.Message }
+
+// IsOfflineEligible 判断错误是否允许使用本地缓存兜底。
+func IsOfflineEligible(err error) bool {
+	if err == nil {
+		return false
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode >= 500 && httpErr.StatusCode <= 599
+	}
+	var urlErr *url.Error
+	return errors.As(err, &urlErr)
+}
+
+var httpClient = &http.Client{Timeout: 10 * time.Second}
 
 // NewClient 创建 Vaultwarden 客户端
 func NewClient(serverURL string) *Client {
@@ -193,8 +232,6 @@ func (c *Client) preparePasswordLogin(email, password string) (string, []byte, s
 		return "", nil, "", fmt.Errorf("不支持的 KDF 类型: %d", c.kdfType)
 	}
 
-	logger.Debug("[login] 主密钥(hex): %s", hex.EncodeToString(masterKey))
-
 	// 3. 派生主密码哈希（API 认证用）
 	masterHash := crypto.DeriveMasterPasswordHash(masterKey, password)
 	return email, masterKey, masterHash, nil
@@ -228,6 +265,9 @@ func (c *Client) login(email, password string, auth *TwoFactorAuth) error {
 	loginData.Set("deviceIdentifier", "bw-lite-ssh-agent")
 
 	if auth != nil {
+		// 显式完成 2FA 时不继续保留可能已经失效的旧记住令牌；
+		// 仅在服务端返回新令牌时重新保存。
+		c.twoFactorRememberToken = ""
 		token := strings.TrimSpace(auth.Token)
 		if token == "" {
 			return fmt.Errorf("二步验证码不能为空")
@@ -246,7 +286,7 @@ func (c *Client) login(email, password string, auth *TwoFactorAuth) error {
 		// 当 twoFactorProvider=5 且 twoFactorToken 匹配设备记录时，跳过 2FA
 		loginData.Set("twoFactorProvider", strconv.Itoa(TwoFactorProviderRemember))
 		loginData.Set("twoFactorToken", c.twoFactorRememberToken)
-		logger.Debug("[login] 附带 2FA 记住令牌（provider=5, token=%s...）", safePrefix(c.twoFactorRememberToken, 20))
+		logger.Debug("[login] 附带 2FA 记住令牌（provider=5）")
 	}
 
 	loginResp := &loginResponse{}
@@ -256,6 +296,7 @@ func (c *Client) login(email, password string, auth *TwoFactorAuth) error {
 		if tfErr := c.handleTwoFactor(err); tfErr != nil {
 			return tfErr
 		}
+		return err
 	}
 
 	c.token = loginResp.AccessToken
@@ -266,29 +307,64 @@ func (c *Client) login(email, password string, auth *TwoFactorAuth) error {
 		logger.Debug("[login] 获得 2FA 记住令牌")
 	}
 
-	logger.Debug("[login] Key 字段: %s", safePrefix(loginResp.Key, 50))
-	logger.Debug("[login] Key 字段长度: %d", len(loginResp.Key))
-
 	// 5. 解密对称加密密钥
 	symKey, err := c.decryptUserKey(loginResp.Key, masterKey)
 	if err != nil {
 		return fmt.Errorf("解密加密密钥失败: %w", err)
 	}
 
-	logger.Debug("[login] 解密后密钥长度: %d", len(symKey))
-	logger.Debug("[login] 解密后密钥(hex): %s", hex.EncodeToString(symKey))
+	c.encryptedUserKey = loginResp.Key
+	return c.setUserKey(symKey)
+}
 
-	if len(symKey) == 32 {
+func (c *Client) setUserKey(symKey []byte) error {
+	switch len(symKey) {
+	case 32:
 		c.symKey = crypto.StretchKey(symKey)
-		logger.Debug("[login] 32字节密钥，已 StretchKey 扩展到 64 字节")
-	} else if len(symKey) == 64 {
+		for i := range symKey {
+			symKey[i] = 0
+		}
+	case 64:
 		c.symKey = symKey
-		logger.Debug("[login] 64字节密钥，直接使用")
-	} else {
+	default:
 		return fmt.Errorf("解密后的密钥长度异常: %d", len(symKey))
 	}
-
 	return nil
+}
+
+// UnlockWithMaterial 使用本地缓存中的 KDF 和加密用户密钥离线解锁。
+func (c *Client) UnlockWithMaterial(email, password string, material LoginMaterial) error {
+	email = strings.TrimSpace(strings.ToLower(email))
+	if email == "" || password == "" || material.EncryptedUserKey == "" {
+		return fmt.Errorf("离线解锁参数不完整")
+	}
+	c.email = email
+	c.kdfType = material.KDF.Type
+	c.kdfIter = material.KDF.Iterations
+	c.kdfMem = material.KDF.Memory
+	c.kdfPara = material.KDF.Parallelism
+
+	var masterKey []byte
+	switch c.kdfType {
+	case 0:
+		masterKey = crypto.DeriveMasterKeyPBKDF2(password, email, c.kdfIter)
+	case 1:
+		masterKey = crypto.DeriveMasterKeyArgon2(password, email, c.kdfMem, uint32(c.kdfIter), c.kdfPara)
+	default:
+		return fmt.Errorf("不支持的 KDF 类型: %d", c.kdfType)
+	}
+	defer func() {
+		for i := range masterKey {
+			masterKey[i] = 0
+		}
+	}()
+
+	userKey, err := c.decryptUserKey(material.EncryptedUserKey, masterKey)
+	if err != nil {
+		return fmt.Errorf("主密码错误或缓存密钥无效: %w", err)
+	}
+	c.encryptedUserKey = material.EncryptedUserKey
+	return c.setUserKey(userKey)
 }
 
 // decryptUserKey 解密用户密钥，自动尝试 HKDF 和 HMAC 两种 StretchKey 方式
@@ -428,15 +504,16 @@ type Folder struct {
 // Vaultwarden sync 响应中的 cipher 对象字段全部使用 camelCase
 // 与顶层 Profile/Ciphers/Folders 的 PascalCase 不同
 type Cipher struct {
-	ID           string      `json:"id"`
-	Type         int         `json:"type"` // 1=Login, 2=SecureNote, 3=Card, 4=Identity, 5=SshKey
-	Name         string      `json:"name"`
-	Notes        string      `json:"notes"`
-	FolderID     string      `json:"folderId"`
-	Favorite     bool        `json:"favorite"`
-	Login        *LoginData  `json:"login,omitempty"`
-	SshKey       *SshKeyData `json:"sshKey,omitempty"`
-	RevisionDate string      `json:"revisionDate"`
+	ID             string      `json:"id"`
+	OrganizationID string      `json:"organizationId,omitempty"`
+	Type           int         `json:"type"` // 1=Login, 2=SecureNote, 3=Card, 4=Identity, 5=SshKey
+	Name           string      `json:"name"`
+	Notes          string      `json:"notes"`
+	FolderID       string      `json:"folderId"`
+	Favorite       bool        `json:"favorite"`
+	Login          *LoginData  `json:"login,omitempty"`
+	SshKey         *SshKeyData `json:"sshKey,omitempty"`
+	RevisionDate   string      `json:"revisionDate"`
 }
 
 // LoginData 登录类型数据
@@ -479,37 +556,34 @@ func (c *Client) GetSSHKeys() ([]DecryptedSSHKey, error) {
 		return nil, err
 	}
 
-	logger.Debug("同步完成: 共 %d 个条目", len(syncResp.Ciphers))
+	return c.DecryptSSHKeys(syncResp.Ciphers)
+}
 
-	// 调试：统计各类型条目数量
-	typeCounts := make(map[int]int)
-	for _, cipher := range syncResp.Ciphers {
-		typeCounts[cipher.Type]++
-	}
-	for t, count := range typeCounts {
-		logger.Debug("类型 %d: %d 个条目", t, count)
-	}
-
+// DecryptSSHKeys 严格解密个人 SSH Key；任何目标条目失败都不会返回部分结果。
+func (c *Client) DecryptSSHKeys(ciphers []Cipher) ([]DecryptedSSHKey, error) {
 	var keys []DecryptedSSHKey
-	for _, cipher := range syncResp.Ciphers {
-		logger.Debug("条目 %s: type=%d, sshKey=%v", cipher.ID, cipher.Type, cipher.SshKey != nil)
-
-		if cipher.Type != 5 || cipher.SshKey == nil {
+	for _, cipher := range ciphers {
+		if cipher.Type != 5 || cipher.SshKey == nil || cipher.OrganizationID != "" {
 			continue
 		}
-
-		logger.Debug("发现 SSH Key 条目: %s", cipher.ID)
-
 		key, err := c.decryptSSHKey(cipher)
 		if err != nil {
-			logger.Warn("解密 SSH Key [%s] 失败: %v", cipher.ID, err)
-			continue
+			return nil, fmt.Errorf("解密 SSH Key [%s] 失败: %w", cipher.ID, err)
 		}
-
 		keys = append(keys, *key)
 	}
-
 	return keys, nil
+}
+
+// PersonalSSHCiphers 筛选可由个人用户密钥解密的 SSH Key 密文。
+func PersonalSSHCiphers(ciphers []Cipher) []Cipher {
+	result := make([]Cipher, 0)
+	for _, cipher := range ciphers {
+		if cipher.Type == 5 && cipher.SshKey != nil && cipher.OrganizationID == "" {
+			result = append(result, cipher)
+		}
+	}
+	return result
 }
 
 // decryptSSHKey 解密单个 SSH Key 条目
@@ -585,6 +659,19 @@ func (c *Client) GetServerURL() string {
 // GetTwoFactorRememberToken 获取 2FA 记住令牌
 func (c *Client) GetTwoFactorRememberToken() string {
 	return c.twoFactorRememberToken
+}
+
+// GetLoginMaterial 返回生成本地密文缓存所需的材料。
+func (c *Client) GetLoginMaterial() LoginMaterial {
+	return LoginMaterial{
+		KDF: KDFConfig{
+			Type:        c.kdfType,
+			Iterations:  c.kdfIter,
+			Memory:      c.kdfMem,
+			Parallelism: c.kdfPara,
+		},
+		EncryptedUserKey: c.encryptedUserKey,
+	}
 }
 
 // SetToken 设置 access_token
@@ -706,7 +793,7 @@ func extractVaultError(statusCode int, body []byte) string {
 
 // doHTTPRequest 执行 HTTP 请求并解析响应
 func (c *Client) doHTTPRequest(req *http.Request, result any) error {
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("请求失败: %w", err)
 	}
@@ -714,7 +801,7 @@ func (c *Client) doHTTPRequest(req *http.Request, result any) error {
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("读取响应失败: %w", err)
+		return fmt.Errorf("读取响应失败: %w", &url.Error{Op: "read", URL: req.URL.String(), Err: err})
 	}
 
 	logger.Debug("[http] %s %s → HTTP %d (bodyLen=%d)", req.Method, req.URL.Path, resp.StatusCode, len(respBody))
@@ -723,17 +810,17 @@ func (c *Client) doHTTPRequest(req *http.Request, result any) error {
 	if resp.StatusCode == 400 {
 		bodyStr := string(respBody)
 		if strings.Contains(bodyStr, "TwoFactorProviders") || strings.Contains(bodyStr, "Two factor required") {
-			return fmt.Errorf("认证失败 (HTTP 400): %s", bodyStr)
+			return &HTTPError{StatusCode: 400, Message: fmt.Sprintf("认证失败 (HTTP 400): %s", bodyStr)}
 		}
-		return fmt.Errorf("认证失败: %s", extractVaultError(resp.StatusCode, respBody))
+		return &HTTPError{StatusCode: 400, Message: fmt.Sprintf("认证失败: %s", extractVaultError(resp.StatusCode, respBody))}
 	}
 
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return fmt.Errorf("认证失败: %s", extractVaultError(resp.StatusCode, respBody))
+		return &HTTPError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("认证失败: %s", extractVaultError(resp.StatusCode, respBody))}
 	}
 
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("请求失败: %s", extractVaultError(resp.StatusCode, respBody))
+		return &HTTPError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("请求失败: %s", extractVaultError(resp.StatusCode, respBody))}
 	}
 
 	if result != nil {

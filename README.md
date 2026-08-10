@@ -84,10 +84,10 @@ PACKAGE_MANAGER=bun task build
 
 ## 构建产物
 
-当前平台构建输出到 `bin/`：
+当前平台构建输出到 `build/bin/`：
 
-- Windows：`bin/bw-lite.exe`
-- Linux/macOS：`bin/bw-lite`
+- Windows：`build/bin/bw-lite.exe`
+- Linux/macOS：`build/bin/bw-lite`
 
 Windows 打包任务支持 NSIS 和 MSIX：
 
@@ -105,28 +105,56 @@ Docker，本仓库环境中可按需跳过。
 
 ```bash
 # Windows
-.\bin\bw-lite.exe
+.\build\bin\bw-lite.exe
 
 # Linux / macOS
-./bin/bw-lite
+./build/bin/bw-lite
 ```
 
 开启详细日志：
 
 ```bash
-.\bin\bw-lite.exe -v
-./bin/bw-lite --verbose
+.\build\bin\bw-lite.exe -v
+./build/bin/bw-lite --verbose
 ```
 
 首次登录需要输入服务器地址、邮箱和主密码。登录成功后，应用会自动加载 SSH Key 并启动本机 SSH Agent。
 
-下次启动时，登录页会自动填充已保存的服务器地址和邮箱，只需要重新输入主密码。保存文件位于：
+下次启动时，登录页会自动填充已保存的服务器地址和邮箱，只需要重新输入主密码。数据目录位于可执行文件同级的 `data`：
 
 ```text
-~/.bw-lite-session.json
+./data/session.json
+./data/vault-cache.json
 ```
 
-该文件只包含登录配置和可选 2FA 记住令牌，不包含主密码、access token 或解密密钥。
+`session.json` 只包含登录配置和可选 2FA 记住令牌。`vault-cache.json` 保存个人 SSH Key 密文、KDF 参数和主密钥加密的用户密钥，用于服务器不可用时离线解锁。两者都不包含主密码、access token、refresh token、解密后的用户密钥或私钥明文。
+
+使用默认构建产物时，实际数据目录为 `build/bin/data`。
+
+在线登录及手动刷新成功后会原子更新缓存。连接失败、超时或服务端返回 5xx 时会自动使用最近一次缓存；密码错误、2FA 或其他 4xx 错误不会回退，以免掩盖认证问题。离线状态会在主界面显示最近同步时间，服务器恢复后可点击刷新并重新输入主密码恢复在线同步。
+
+### 从 Edge Bitwarden 缓存导入
+
+当前只读导入器严格支持 Bitwarden Edge 扩展 `2026.7.0`。关闭 Edge 后准备以下目录：
+
+```text
+./data/edge-bitwarden-cache/
+├── manifest.json
+└── leveldb/
+    ├── CURRENT
+    ├── MANIFEST-*
+    ├── *.ldb
+    └── *.log
+```
+
+Windows 默认配置文件中的源路径：
+
+```text
+%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Local Extension Settings\nngceckbapebfimnlniiiahkandclblb
+%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Extensions\nngceckbapebfimnlniiiahkandclblb\2026.7.0_0\manifest.json
+```
+
+将第一个目录完整复制为 `leveldb`，并复制第二个文件到快照根目录。登录页填写同一账号的服务器、邮箱和主密码后点击“从 Edge 缓存导入”。导入过程以只读模式打开快照，只导入个人 SSH Key；组织 SSH Key 会跳过。已有同账号缓存时，仅接受同步时间更新的 Edge 快照。
 
 ## SSH Agent 配置
 
@@ -139,7 +167,7 @@ Docker，本仓库环境中可按需跳过。
 
 ```bash
 export BW_SSH_AUTH_SOCK="$HOME/.custom-bw-lite.sock"
-./bin/bw-lite
+./build/bin/bw-lite
 ```
 
 Linux/macOS 需要让 OpenSSH 使用该 socket：
@@ -176,6 +204,7 @@ Agent。
 
 - 查看运行状态、加载的 SSH Key 数量和 socket 路径。
 - 查看 SSH Key 列表。
+- SSH Key 在界面和 Agent 中统一按“收藏优先、名称、指纹”稳定排序。
 - 点击或右键密钥可以复制公钥、指纹或私钥。
 - 锁定状态下输入主密码重新登录并加载密钥。
 
@@ -223,7 +252,7 @@ bw-lite/
 │   ├── bindings/                   # Wails 生成的前端绑定
 │   └── package.json                # 前端依赖和脚本
 ├── build/                          # Wails 构建资源、图标、平台打包任务
-├── bin/                            # 构建输出目录
+│   └── bin/                        # 构建输出目录
 ├── scripts/                        # 辅助脚本（图标生成等）
 ├── Taskfile.yml                    # 顶层任务入口
 ├── wails.json                      # Wails 项目信息
@@ -236,7 +265,7 @@ bw-lite/
 - 登录成功后只持有内存中的 access token 和解密密钥。
 - 锁定密码库会清空内存中的私钥文本、签名器、access token、对称密钥和自动授权记录。
 - 会话文件权限使用 `0600` 写入，但其中可能包含 2FA 记住令牌，仍应按敏感文件处理。
-- `-v`/`--verbose` 会输出非常详细的调试日志，包括密钥派生和加解密过程信息，只建议在本地排查问题时短时间使用。
+- `-v`/`--verbose` 会输出详细的请求、密钥派生参数和解密过程信息，但不会输出主密钥、用户密钥或主密码哈希。
 
 ## License
 

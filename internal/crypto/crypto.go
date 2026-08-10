@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
@@ -125,18 +124,9 @@ func DecryptEncString(enc string, encKey []byte) ([]byte, error) {
 		aesKey := encKey[:32]
 		macKey := encKey[32:]
 
-		logger.Debug("[crypto] Type2: aesKey(hex)=%s, macKey(hex)=%s",
-			hex.EncodeToString(aesKey), hex.EncodeToString(macKey))
-		logger.Debug("[crypto] Type2: iv(hex)=%s, ctLen=%d, mac(hex)=%s",
-			hex.EncodeToString(iv), len(ciphertext), hex.EncodeToString(mac))
-
 		computedMac := computeHmac(macKey, iv, ciphertext)
-		logger.Debug("[crypto] Type2: computedMac(hex)=%s", hex.EncodeToString(computedMac))
 
 		if !hmac.Equal(computedMac, mac) {
-			logger.Debug("[crypto] HMAC 不匹配！")
-			logger.Debug("[crypto]   期望 MAC: %s", hex.EncodeToString(mac))
-			logger.Debug("[crypto]   计算 MAC: %s", hex.EncodeToString(computedMac))
 			return nil, errors.New("HMAC 验证失败：数据可能被篡改")
 		}
 		return decryptAesCbc(aesKey, iv, ciphertext)
@@ -193,8 +183,7 @@ func pkcs7Unpad(data []byte) []byte {
 // email 必须先 trim + toLowerCase
 func DeriveMasterKeyPBKDF2(password, email string, iterations int) []byte {
 	key := pbkdf2.Key([]byte(password), []byte(email), iterations, 32, sha256.New)
-	logger.Debug("[crypto] PBKDF2 派生: iterations=%d, keyLen=%d, key(hex)=%s",
-		iterations, len(key), hex.EncodeToString(key))
+	logger.Debug("[crypto] PBKDF2 派生完成: iterations=%d, keyLen=%d", iterations, len(key))
 	return key
 }
 
@@ -211,7 +200,6 @@ func DeriveMasterKeyArgon2(password, email string, memory, iterations, paralleli
 func DeriveMasterPasswordHash(masterKey []byte, password string) string {
 	hash := pbkdf2.Key(masterKey, []byte(password), 1, 32, sha256.New)
 	result := base64.StdEncoding.EncodeToString(hash)
-	logger.Debug("[crypto] MasterPasswordHash: %s...", result[:20])
 	return result
 }
 
@@ -224,10 +212,6 @@ func StretchKey(key []byte) []byte {
 	result := make([]byte, 64)
 	copy(result[:32], encKey)
 	copy(result[32:], macKey)
-
-	logger.Debug("[crypto] StretchKey: input(hex)=%s", hex.EncodeToString(key))
-	logger.Debug("[crypto] StretchKey: encKey(hex)=%s", hex.EncodeToString(encKey))
-	logger.Debug("[crypto] StretchKey: macKey(hex)=%s", hex.EncodeToString(macKey))
 
 	return result
 }
@@ -243,10 +227,6 @@ func StretchKeyHMAC(key []byte) []byte {
 	right := macHmac.Sum(nil)
 
 	result := append(left, right...)
-
-	logger.Debug("[crypto] StretchKeyHMAC: input(hex)=%s", hex.EncodeToString(key))
-	logger.Debug("[crypto] StretchKeyHMAC: encKey(hex)=%s", hex.EncodeToString(left))
-	logger.Debug("[crypto] StretchKeyHMAC: macKey(hex)=%s", hex.EncodeToString(right))
 
 	return result
 }

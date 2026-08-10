@@ -11,28 +11,35 @@ import (
 	"sync"
 	"time"
 
+	"bw-lite/internal/edgecache"
 	"bw-lite/internal/logger"
 	"bw-lite/internal/session"
 	"bw-lite/internal/sshagent"
 	"bw-lite/internal/vault"
+	"bw-lite/internal/vaultcache"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // App Wails v3 服务结构
 type App struct {
-	app     *application.App
-	window  *application.WebviewWindow
-	vault   *vault.Client
-	agent   *sshagent.BwAgent
-	sessMgr *session.Manager
-	menu    *MenuRefs
+	app        *application.App
+	window     *application.WebviewWindow
+	vault      *vault.Client
+	agent      *sshagent.BwAgent
+	sessMgr    *session.Manager
+	cacheMgr   *vaultcache.Manager
+	edgeReader *edgecache.Reader
+	menu       *MenuRefs
 
 	socketPath              string
 	locked                  bool
 	remember                bool
 	verbose                 bool
 	version                 string
+	offline                 bool
+	cacheSource             string
+	lastSyncedAt            time.Time
 	lightweightMode         bool
 	forceClose              bool // 标记真正退出（而非隐藏到托盘）
 	lightweightCloseMu      sync.Mutex
@@ -53,6 +60,8 @@ type App struct {
 func NewApp(version string) *App {
 	return &App{
 		sessMgr:    session.NewManager(),
+		cacheMgr:   vaultcache.NewManager(),
+		edgeReader: edgecache.NewReader(),
 		version:    version,
 		signResult: make(chan bool, 1),
 	}
@@ -155,6 +164,8 @@ type LoginResponse struct {
 	Needs2FA                 bool                `json:"needs2FA,omitempty"`
 	TwoFactorProviders       []TwoFactorProvider `json:"twoFactorProviders,omitempty"`
 	DefaultTwoFactorProvider int                 `json:"defaultTwoFactorProvider,omitempty"`
+	ImportedKeys             int                 `json:"importedKeys,omitempty"`
+	OrganizationSkipped      int                 `json:"organizationSkipped,omitempty"`
 }
 
 // TwoFactorProvider 二步验证方式信息
@@ -175,15 +186,18 @@ type KeyInfo struct {
 
 // State 应用状态（前端同步用）
 type State struct {
-	LoggedIn   bool      `json:"loggedIn"`
-	Locked     bool      `json:"locked"`
-	Remember   bool      `json:"remember"`
-	SocketPath string    `json:"socketPath"`
-	KeyCount   int       `json:"keyCount"`
-	Keys       []KeyInfo `json:"keys"`
-	ServerURL  string    `json:"serverURL,omitempty"`
-	Email      string    `json:"email,omitempty"`
-	Version    string    `json:"version"`
+	LoggedIn     bool      `json:"loggedIn"`
+	Locked       bool      `json:"locked"`
+	Remember     bool      `json:"remember"`
+	SocketPath   string    `json:"socketPath"`
+	KeyCount     int       `json:"keyCount"`
+	Keys         []KeyInfo `json:"keys"`
+	ServerURL    string    `json:"serverURL,omitempty"`
+	Email        string    `json:"email,omitempty"`
+	Version      string    `json:"version"`
+	Offline      bool      `json:"offline"`
+	CacheSource  string    `json:"cacheSource,omitempty"`
+	LastSyncedAt string    `json:"lastSyncedAt,omitempty"`
 }
 
 // GetSavedSession 获取保存的登录配置
@@ -242,6 +256,23 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 		if challenge, ok := errors.AsType[*vault.TwoFactorChallengeError](err); ok {
 			return twoFactorLoginResponse(challenge)
 		}
+		if vault.IsOfflineEligible(err) {
+			cachedClient, cache, cacheErr := a.unlockCachedClient(req.ServerURL, req.Email, req.Password)
+			if cacheErr == nil {
+				a.vault = cachedClient
+				a.offline = true
+				a.cacheSource = cache.Source
+				a.lastSyncedAt = cache.SyncedAt
+				sessionErr := a.completeLogin()
+				a.emitMenuUpdate(true)
+				resp = LoginResponse{Success: true}
+				if sessionErr != nil {
+					resp.Error = "离线登录成功，但保存登录配置失败: " + sessionErr.Error()
+				}
+				return resp
+			}
+			logger.Warn("在线登录失败且无法使用本地缓存: %v", cacheErr)
+		}
 		return LoginResponse{
 			Success: false,
 			Error:   extractErrorMessage(err),
@@ -249,6 +280,8 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	}
 
 	a.vault = client
+	a.offline = false
+	a.cacheSource = vaultcache.SourceRemote
 	sessionErr := a.completeLogin()
 	a.emitMenuUpdate(true)
 
@@ -257,6 +290,69 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 		resp.Error = "登录成功，但保存登录配置失败: " + sessionErr.Error()
 	}
 	return resp
+}
+
+// ImportEdgeCache 从固定快照目录只读导入 Bitwarden Edge 2026.7.0 缓存。
+func (a *App) ImportEdgeCache(req LoginRequest) LoginResponse {
+	if strings.TrimSpace(req.ServerURL) == "" || strings.TrimSpace(req.Email) == "" || req.Password == "" {
+		return LoginResponse{Success: false, Error: "服务器地址、邮箱和主密码不能为空"}
+	}
+	result, err := a.edgeReader.Read(req.ServerURL, req.Email)
+	if err != nil {
+		return LoginResponse{Success: false, Error: err.Error()}
+	}
+	existing, err := a.cacheMgr.Load()
+	if err != nil {
+		return LoginResponse{Success: false, Error: err.Error()}
+	}
+	if existing != nil {
+		if !strings.EqualFold(strings.TrimSpace(existing.Email), strings.TrimSpace(result.Cache.Email)) ||
+			strings.TrimRight(strings.TrimSpace(existing.ServerURL), "/") != strings.TrimRight(strings.TrimSpace(result.Cache.ServerURL), "/") {
+			return LoginResponse{Success: false, Error: "已有其他账号的 bw-lite 缓存，拒绝覆盖"}
+		}
+		if !result.Cache.SyncedAt.After(existing.SyncedAt) {
+			return LoginResponse{Success: false, Error: "Edge 缓存不比现有 bw-lite 缓存新，已保留现有缓存"}
+		}
+	}
+
+	client := vault.NewClient(result.Cache.ServerURL)
+	if saved, _ := a.sessMgr.Load(); saved != nil {
+		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+	}
+	err = client.UnlockWithMaterial(result.Cache.Email, req.Password, vault.LoginMaterial{
+		KDF: vault.KDFConfig{
+			Type:        result.Cache.KDF.Type,
+			Iterations:  result.Cache.KDF.Iterations,
+			Memory:      result.Cache.KDF.Memory,
+			Parallelism: result.Cache.KDF.Parallelism,
+		},
+		EncryptedUserKey: result.Cache.EncryptedUserKey,
+	})
+	if err != nil {
+		return LoginResponse{Success: false, Error: extractErrorMessage(err)}
+	}
+	keys, err := client.DecryptSSHKeys(result.Cache.Ciphers)
+	if err != nil {
+		return LoginResponse{Success: false, Error: err.Error()}
+	}
+	testAgent := sshagent.NewBwAgent(client)
+	if err := testAgent.ReplaceKeys(keys); err != nil {
+		return LoginResponse{Success: false, Error: err.Error()}
+	}
+	if err := a.cacheMgr.Save(result.Cache); err != nil {
+		return LoginResponse{Success: false, Error: err.Error()}
+	}
+
+	a.vault = client
+	a.agent = nil
+	a.offline = true
+	a.cacheSource = vaultcache.SourceEdge
+	a.lastSyncedAt = result.Cache.SyncedAt
+	if err := a.completeLogin(); err != nil {
+		return LoginResponse{Success: true, Error: "导入成功，但保存登录配置失败: " + err.Error(), ImportedKeys: len(keys), OrganizationSkipped: result.OrganizationSkipped}
+	}
+	a.emitMenuUpdate(true)
+	return LoginResponse{Success: true, ImportedKeys: len(keys), OrganizationSkipped: result.OrganizationSkipped}
 }
 
 func twoFactorLoginResponse(challenge *vault.TwoFactorChallengeError) LoginResponse {
@@ -301,25 +397,67 @@ func (a *App) LoadKeys() (state *State) {
 		return &State{LoggedIn: false, Version: a.version}
 	}
 
-	a.agent = sshagent.NewBwAgent(a.vault)
-	a.agent.SetRememberAllow(a.remember)
-
-	// 设置签名确认回调（弹出窗口询问用户）
-	a.agent.SetConfirmFunc(a.confirmSign)
-
-	if err := a.agent.LoadKeys(); err != nil {
+	if err := a.loadKeys(); err != nil {
 		logger.Error("加载密钥失败: %v", err)
-		return &State{
-			LoggedIn: true,
-			Locked:   true,
-			Version:  a.version,
-		}
+		a.locked = true
+		return a.GetState()
 	}
 
 	a.locked = false
 	a.emitTrayUpdate("lock-state", false)
 	a.emitTrayUpdate("logged-in", true)
 	return a.GetState()
+}
+
+// RefreshKeys 从远端重新同步密钥。离线会话需要通过 req 重新认证。
+func (a *App) RefreshKeys(req LoginRequest) LoginResponse {
+	if a.vault == nil {
+		return LoginResponse{Success: false, Error: "尚未登录"}
+	}
+
+	if a.offline || !a.vault.IsLoggedIn() || strings.TrimSpace(req.Password) != "" {
+		if strings.TrimSpace(req.Password) == "" {
+			return LoginResponse{Success: false, Error: "需要输入主密码以恢复在线同步"}
+		}
+		req.ServerURL = a.vault.GetServerURL()
+		req.Email = a.vault.GetEmail()
+		client := vault.NewClient(req.ServerURL)
+		if saved, _ := a.sessMgr.Load(); saved != nil {
+			client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+		}
+		var err error
+		if req.HasTwoFactorRequest || strings.TrimSpace(req.TwoFactorToken) != "" {
+			err = client.LoginWithTwoFactor(req.Email, req.Password, vault.TwoFactorAuth{
+				Provider: req.TwoFactorProvider,
+				Token:    req.TwoFactorToken,
+				Remember: req.RememberTwoFactor,
+			})
+		} else {
+			err = client.Login(req.Email, req.Password)
+		}
+		if err != nil {
+			if challenge, ok := errors.AsType[*vault.TwoFactorChallengeError](err); ok {
+				return twoFactorLoginResponse(challenge)
+			}
+			return LoginResponse{Success: false, Error: extractErrorMessage(err)}
+		}
+		a.vault = client
+	}
+
+	if err := a.syncRemoteKeys(); err != nil {
+		if vault.IsOfflineEligible(err) {
+			a.offline = true
+		}
+		return LoginResponse{Success: false, Error: extractErrorMessage(err)}
+	}
+	if err := a.completeLogin(); err != nil {
+		return LoginResponse{Success: true, Error: "刷新成功，但保存登录配置失败: " + err.Error()}
+	}
+	a.emitTrayUpdate("lock-state", false)
+	if a.app != nil {
+		a.app.Event.Emit("state-changed", a.GetState())
+	}
+	return LoginResponse{Success: true}
 }
 
 // StartAgent 启动 SSH Agent
@@ -400,7 +538,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 		return a.GetState()
 	}
 
-	// 使用保存的邮箱和服务器地址重新登录
+	// 使用保存的邮箱和服务器地址优先从本地缓存解锁。
 	email := a.vault.GetEmail()
 	serverURL := a.vault.GetServerURL()
 
@@ -409,6 +547,17 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 		if a.app != nil {
 			a.app.Event.Emit("unlock-error", "解锁失败：会话信息不完整，请重新登录")
 		}
+		return a.GetState()
+	}
+
+	if client, cache, err := a.unlockCachedClient(serverURL, email, req.Password); err == nil {
+		a.vault = client
+		if err := a.installCachedKeys(cache); err != nil {
+			a.emitUnlockError(fmt.Sprintf("加载本地缓存失败: %v", err))
+			return a.GetState()
+		}
+		a.locked = false
+		a.emitTrayUpdate("lock-state", false)
 		return a.GetState()
 	}
 
@@ -433,12 +582,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 	// 登录成功，替换 vault 客户端
 	a.vault = client
 
-	// 重新创建 agent 并加载密钥
-	a.agent = sshagent.NewBwAgent(a.vault)
-	a.agent.SetRememberAllow(a.remember)
-	a.agent.SetConfirmFunc(a.confirmSign)
-
-	if err := a.agent.LoadKeys(); err != nil {
+	if err := a.loadKeys(); err != nil {
 		if a.app != nil {
 			a.app.Event.Emit("unlock-error", fmt.Sprintf("加载密钥失败: %v", err))
 		}
@@ -477,11 +621,16 @@ func (a *App) SetVerbose(verbose bool) {
 // GetState 获取当前应用状态
 func (a *App) GetState() *State {
 	state := &State{
-		LoggedIn:   a.vault != nil,
-		Locked:     a.locked,
-		Remember:   a.remember,
-		SocketPath: a.socketPath,
-		Version:    a.version,
+		LoggedIn:    a.vault != nil,
+		Locked:      a.locked,
+		Remember:    a.remember,
+		SocketPath:  a.socketPath,
+		Version:     a.version,
+		Offline:     a.offline,
+		CacheSource: a.cacheSource,
+	}
+	if !a.lastSyncedAt.IsZero() {
+		state.LastSyncedAt = a.lastSyncedAt.Format(time.RFC3339)
 	}
 
 	if a.vault != nil {
@@ -525,6 +674,15 @@ func (a *App) Logout() *State {
 	a.locked = false
 	a.socketPath = ""
 	a.remember = false
+	a.offline = false
+	a.cacheSource = ""
+	a.lastSyncedAt = time.Time{}
+	if err := a.sessMgr.Clear(); err != nil {
+		logger.Warn("清除会话失败: %v", err)
+	}
+	if err := a.cacheMgr.Clear(); err != nil {
+		logger.Warn("清除密码库缓存失败: %v", err)
+	}
 	a.emitTrayUpdate("logged-in", false)
 	a.emitMenuUpdate(false)
 	return a.GetState()
@@ -532,7 +690,10 @@ func (a *App) Logout() *State {
 
 // ClearSession 清除保存的登录配置
 func (a *App) ClearSession() error {
-	return a.sessMgr.Clear()
+	if err := a.sessMgr.Clear(); err != nil {
+		return err
+	}
+	return a.cacheMgr.Clear()
 }
 
 // GetVersion 获取版本号
@@ -679,6 +840,155 @@ func (a *App) completeLogin() error {
 		return err
 	}
 	return nil
+}
+
+func (a *App) unlockCachedClient(serverURL, email, password string) (*vault.Client, *vaultcache.Cache, error) {
+	cache, err := a.cacheMgr.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	if cache == nil {
+		return nil, nil, fmt.Errorf("没有可用的本地密码库缓存")
+	}
+	if strings.TrimRight(strings.TrimSpace(cache.ServerURL), "/") != strings.TrimRight(strings.TrimSpace(serverURL), "/") ||
+		!strings.EqualFold(strings.TrimSpace(cache.Email), strings.TrimSpace(email)) {
+		return nil, nil, fmt.Errorf("本地缓存与当前服务器或邮箱不匹配")
+	}
+	client := vault.NewClient(cache.ServerURL)
+	if saved, _ := a.sessMgr.Load(); saved != nil {
+		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+	}
+	err = client.UnlockWithMaterial(cache.Email, password, vault.LoginMaterial{
+		KDF: vault.KDFConfig{
+			Type:        cache.KDF.Type,
+			Iterations:  cache.KDF.Iterations,
+			Memory:      cache.KDF.Memory,
+			Parallelism: cache.KDF.Parallelism,
+		},
+		EncryptedUserKey: cache.EncryptedUserKey,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, cache, nil
+}
+
+func (a *App) loadKeys() error {
+	if a.offline {
+		cache, err := a.cacheMgr.Load()
+		if err != nil {
+			return err
+		}
+		if cache == nil {
+			return fmt.Errorf("没有可用的本地密码库缓存")
+		}
+		return a.installCachedKeys(cache)
+	}
+
+	if err := a.syncRemoteKeys(); err != nil {
+		if !vault.IsOfflineEligible(err) {
+			return err
+		}
+		cache, cacheErr := a.cacheMgr.Load()
+		if cacheErr != nil || cache == nil {
+			return err
+		}
+		if !a.cacheMatchesCurrentAccount(cache) {
+			return fmt.Errorf("远端同步失败，且本地缓存属于其他账号: %w", err)
+		}
+		logger.Warn("远端同步不可用，使用本地缓存: %v", err)
+		return a.installCachedKeys(cache)
+	}
+	return nil
+}
+
+func (a *App) syncRemoteKeys() error {
+	syncResp, err := a.vault.Sync()
+	if err != nil {
+		return err
+	}
+	ciphers := vault.PersonalSSHCiphers(syncResp.Ciphers)
+	keys, err := a.vault.DecryptSSHKeys(ciphers)
+	if err != nil {
+		return err
+	}
+	tempAgent := a.newConfiguredAgent()
+	if err := tempAgent.ReplaceKeys(keys); err != nil {
+		return err
+	}
+
+	material := a.vault.GetLoginMaterial()
+	syncedAt := time.Now().UTC()
+	cache := &vaultcache.Cache{
+		Version:   vaultcache.CurrentVersion,
+		ServerURL: a.vault.GetServerURL(),
+		Email:     a.vault.GetEmail(),
+		SyncedAt:  syncedAt,
+		Source:    vaultcache.SourceRemote,
+		KDF: vaultcache.KDFConfig{
+			Type:        material.KDF.Type,
+			Iterations:  material.KDF.Iterations,
+			Memory:      material.KDF.Memory,
+			Parallelism: material.KDF.Parallelism,
+		},
+		EncryptedUserKey: material.EncryptedUserKey,
+		Ciphers:          ciphers,
+	}
+	if err := a.cacheMgr.Save(cache); err != nil {
+		return err
+	}
+	if a.agent == nil {
+		a.agent = tempAgent
+	} else if err := a.agent.ReplaceKeys(keys); err != nil {
+		return err
+	}
+	a.offline = false
+	a.cacheSource = vaultcache.SourceRemote
+	a.lastSyncedAt = syncedAt
+	a.locked = false
+	return nil
+}
+
+func (a *App) installCachedKeys(cache *vaultcache.Cache) error {
+	keys, err := a.vault.DecryptSSHKeys(cache.Ciphers)
+	if err != nil {
+		return err
+	}
+	tempAgent := a.newConfiguredAgent()
+	if err := tempAgent.ReplaceKeys(keys); err != nil {
+		return err
+	}
+	if a.agent == nil {
+		a.agent = tempAgent
+	} else if err := a.agent.ReplaceKeys(keys); err != nil {
+		return err
+	}
+	a.offline = true
+	a.cacheSource = cache.Source
+	a.lastSyncedAt = cache.SyncedAt
+	a.locked = false
+	return nil
+}
+
+func (a *App) newConfiguredAgent() *sshagent.BwAgent {
+	agent := sshagent.NewBwAgent(a.vault)
+	agent.SetRememberAllow(a.remember)
+	agent.SetConfirmFunc(a.confirmSign)
+	return agent
+}
+
+func (a *App) emitUnlockError(message string) {
+	if a.app != nil {
+		a.app.Event.Emit("unlock-error", message)
+	}
+}
+
+func (a *App) cacheMatchesCurrentAccount(cache *vaultcache.Cache) bool {
+	if cache == nil || a.vault == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(cache.Email), strings.TrimSpace(a.vault.GetEmail())) &&
+		strings.TrimRight(strings.TrimSpace(cache.ServerURL), "/") == strings.TrimRight(strings.TrimSpace(a.vault.GetServerURL()), "/")
 }
 
 // extractErrorMessage 从错误信息中提取用户友好的消息
