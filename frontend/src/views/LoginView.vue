@@ -6,6 +6,7 @@ const props = defineProps<{
   savedServerURL?: string
   savedEmail?: string
   error?: string
+  edgeImporting?: boolean
   twoFactor?: {
     providers: Array<{ id: number; name: string; supportsCode: boolean }>
     selectedProvider?: number
@@ -23,7 +24,6 @@ const serverURL = ref('')
 const email = ref('')
 const password = ref('')
 const submitting = ref(false)
-const importingEdge = ref(false)
 const showPassword = ref(false)
 const twoFactorToken = ref('')
 const twoFactorSubmitting = ref(false)
@@ -117,13 +117,11 @@ async function submit() {
 
 async function importEdge() {
   if (!serverURL.value || !email.value || !password.value) return
-  importingEdge.value = true
   emit('importEdge', {
     serverURL: serverURL.value,
     email: email.value,
     password: password.value,
   })
-  setTimeout(() => { importingEdge.value = false }, 2000)
 }
 
 async function submitTwoFactor() {
@@ -274,12 +272,15 @@ async function handleLogout() {
         <button
           type="button"
           class="btn btn-ghost edge-import-btn"
-          :disabled="importingEdge || submitting || !serverURL || !email || !password"
-          @click="importEdge"
+          :disabled="edgeImporting || submitting || !serverURL || !email || !password"
+          @click.prevent="importEdge"
         >
-          <span v-if="importingEdge" class="btn-spinner"></span>
-          {{ importingEdge ? '导入中...' : '从 Edge 缓存导入' }}
+          <span v-if="edgeImporting" class="btn-spinner"></span>
+          {{ edgeImporting ? '正在检查并导入...' : '从 Edge 缓存导入' }}
         </button>
+        <p class="edge-import-help">
+          {{ edgeImporting ? '正在只读检查 data/edge-bitwarden-cache，请稍候' : '仅支持 Bitwarden Edge 2026.7.0 快照' }}
+        </p>
       </form>
 
       <!-- 二步验证表单 -->
@@ -659,6 +660,20 @@ async function handleLogout() {
   font-weight: 500;
   border-radius: 22px;
   letter-spacing: 0.5px;
+}
+
+.edge-import-btn {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--md-outline-variant);
+}
+
+.edge-import-help {
+  margin-top: -12px;
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .btn-spinner {

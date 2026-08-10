@@ -6,6 +6,7 @@ import { Events } from '@wailsio/runtime'
 const props = defineProps<{
   state: any
   error?: string
+  notice?: string
 }>()
 
 const emit = defineEmits<{
@@ -383,6 +384,13 @@ const displayError = computed(() => props.error || localError.value)
       <span class="banner-text">{{ displayError }}</span>
     </div>
 
+    <div v-if="notice" class="success-banner">
+      <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 6L9 17l-5-5"/>
+      </svg>
+      <span class="banner-text">{{ notice }}</span>
+    </div>
+
     <!-- 锁定状态：需要输入主密码解锁 -->
     <div v-if="state?.locked" class="locked-section">
       <svg class="locked-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -683,6 +691,20 @@ const displayError = computed(() => props.error || localError.value)
   line-height: 1.4;
   word-break: break-word;
   box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+}
+
+.success-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  background: rgba(52, 168, 83, 0.14);
+  border-radius: 12px;
+  color: #137333;
+  font-size: 14px;
+  line-height: 1.4;
+  word-break: break-word;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 .banner-icon {

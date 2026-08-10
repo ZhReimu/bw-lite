@@ -21,7 +21,7 @@ type MenuRefs struct {
 	mRemember    *application.MenuItem // checkbox 类型
 	mRefreshKeys *application.MenuItem
 	mLogout      *application.MenuItem
-	mQuit        *application.MenuItem // 退出（始终可见）
+	mQuit        *application.MenuItem
 
 	// 关于菜单项
 	mAbout *application.MenuItem
@@ -68,7 +68,6 @@ func BuildAppMenu(app *application.App, appService *App, window *application.Web
 			app.Event.Emit("state-changed", state)
 		})
 
-	// 退出始终可见
 	refs.mQuit = fileMenu.Add("退出").
 		SetAccelerator("CmdOrCtrl+q").
 		OnClick(func(ctx *application.Context) {
@@ -100,7 +99,7 @@ func BuildAppMenu(app *application.App, appService *App, window *application.Web
 	// macOS 的菜单是全局的，SetMenu 是 no-op
 	window.SetMenu(menu)
 
-	// 初始状态：未登录，只显示退出
+	// 初始状态：未登录，不显示应用菜单。
 	refs.setLoggedIn(false)
 
 	return refs
@@ -114,7 +113,10 @@ func (r *MenuRefs) setLoggedIn(loggedIn bool) {
 	r.mRefreshKeys.SetHidden(hidden)
 	r.mLogout.SetHidden(hidden)
 
-	// 未登录时隐藏“帮助”子菜单，只显示“文件”下的退出
+	if r.mFileMenu != nil {
+		r.mFileMenu.SetHidden(hidden)
+	}
+	// 未登录时同时隐藏“帮助”子菜单。
 	if r.mHelpMenu != nil {
 		r.mHelpMenu.SetHidden(hidden)
 	}
@@ -151,18 +153,19 @@ func RegisterMainWindowClosingHook(window *application.WebviewWindow, appService
 // createWindow 创建新的主窗口
 func createWindow(app *application.App, appService *App) *application.WebviewWindow {
 	newWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
-		Title:            "bw-lite",
-		Width:            420,
-		Height:           600,
-		MinWidth:         420,
-		MinHeight:        600,
-		MaxWidth:         420,
-		MaxHeight:        600,
-		DisableResize:    true,
-		BackgroundColour: application.NewRGB(255, 255, 255),
-		URL:              "/",
-		Hidden:           false,
+		Name:                "main",
+		Title:               "bw-lite",
+		Width:               420,
+		Height:              660,
+		MinWidth:            420,
+		MinHeight:           660,
+		MaxWidth:            420,
+		MaxHeight:           660,
+		DisableResize:       true,
+		MaximiseButtonState: application.ButtonDisabled,
+		BackgroundColour:    application.NewRGB(255, 255, 255),
+		URL:                 "/",
+		Hidden:              false,
 	})
 	appService.SetWindow(newWindow)
 

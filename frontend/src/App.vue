@@ -11,10 +11,13 @@ const error = ref('')
 const verbose = ref(false)
 const twoFactor = ref<any>(null)
 const pendingLogin = ref<any>(null)
+const edgeImporting = ref(false)
+const notice = ref('')
 
 // 登录处理
 async function handleLogin(req: { serverURL: string; email: string; password: string }) {
   error.value = ''
+  notice.value = ''
   twoFactor.value = null
   pendingLogin.value = req
   try {
@@ -40,6 +43,8 @@ async function handleLogin(req: { serverURL: string; email: string; password: st
 
 async function handleEdgeImport(req: { serverURL: string; email: string; password: string }) {
   error.value = ''
+  notice.value = ''
+  edgeImporting.value = true
   try {
     const resp = await App.ImportEdgeCache(req)
     if (!resp.success) {
@@ -49,11 +54,16 @@ async function handleEdgeImport(req: { serverURL: string; email: string; passwor
     await afterLogin()
     if (resp.error) {
       error.value = resp.error
-    } else if (resp.organizationSkipped) {
-      error.value = `已导入 ${resp.importedKeys || 0} 个个人 SSH Key，跳过 ${resp.organizationSkipped} 个组织 SSH Key`
+    } else {
+      notice.value = `Edge 缓存导入成功：${resp.importedKeys || 0} 个个人 SSH Key`
+      if (resp.organizationSkipped) {
+        notice.value += `，跳过 ${resp.organizationSkipped} 个组织 SSH Key`
+      }
     }
   } catch (e: any) {
     error.value = e.message || 'Edge 缓存导入失败'
+  } finally {
+    edgeImporting.value = false
   }
 }
 
@@ -112,6 +122,7 @@ async function handleLogout() {
     const s = await App.Logout()
     state.value = s
     error.value = ''
+    notice.value = ''
     twoFactor.value = null
     pendingLogin.value = null
   } catch (e: any) {
@@ -200,6 +211,7 @@ function handleError(msg: string) {
       :saved-email="state?.email"
       :error="error"
       :two-factor="twoFactor"
+      :edge-importing="edgeImporting"
       @login="handleLogin"
       @import-edge="handleEdgeImport"
       @two-factor="handleTwoFactor"
@@ -211,6 +223,7 @@ function handleError(msg: string) {
       v-else
       :state="state"
       :error="error"
+      :notice="notice"
       @update:state="handleStateUpdate"
       @update:error="handleError"
     />

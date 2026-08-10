@@ -58,18 +58,19 @@ func main() {
 
 	// 创建主窗口
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
-		Title:            "bw-lite",
-		Width:            420,
-		Height:           600,
-		MinWidth:         420,
-		MinHeight:        600,
-		MaxWidth:         420,
-		MaxHeight:        600,
-		DisableResize:    true,
-		BackgroundColour: application.NewRGB(255, 255, 255),
-		URL:              "/",
-		Hidden:           false,
+		Name:                "main",
+		Title:               "bw-lite",
+		Width:               420,
+		Height:              660,
+		MinWidth:            420,
+		MinHeight:           660,
+		MaxWidth:            420,
+		MaxHeight:           660,
+		DisableResize:       true,
+		MaximiseButtonState: application.ButtonDisabled,
+		BackgroundColour:    application.NewRGB(255, 255, 255),
+		URL:                 "/",
+		Hidden:              false,
 	})
 
 	// 将窗口引用传给 App 服务
