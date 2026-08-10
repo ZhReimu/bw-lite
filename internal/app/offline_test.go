@@ -57,6 +57,32 @@ func TestLoginFallsBackToEncryptedCacheOnServerFailure(t *testing.T) {
 	}
 }
 
+func TestLoginFallsBackToEncryptedCacheOnAuthenticationFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "authentication unavailable", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	const email = "user@example.com"
+	const password = "offline-password"
+	root := t.TempDir()
+	application := NewApp("test")
+	application.sessMgr = session.NewManagerAt(filepath.Join(root, "data"), "")
+	application.cacheMgr = vaultcache.NewManagerAt(filepath.Join(root, "data"))
+	if err := application.cacheMgr.Save(offlineTestCache(t, server.URL, email, password)); err != nil {
+		t.Fatal(err)
+	}
+
+	response := application.Login(LoginRequest{ServerURL: server.URL, Email: email, Password: password})
+	if !response.Success {
+		t.Fatalf("远端认证失败后未使用本地缓存: %s", response.Error)
+	}
+	state := application.LoadKeys()
+	if !state.LoggedIn || !state.Offline || state.KeyCount != 1 {
+		t.Fatalf("离线状态不正确: %#v", state)
+	}
+}
+
 func offlineTestCache(t *testing.T, serverURL, email, password string) *vaultcache.Cache {
 	t.Helper()
 	masterKey := appcrypto.DeriveMasterKeyPBKDF2(password, email, 1000)

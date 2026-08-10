@@ -256,22 +256,20 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 		if challenge, ok := errors.AsType[*vault.TwoFactorChallengeError](err); ok {
 			return twoFactorLoginResponse(challenge)
 		}
-		if vault.IsOfflineEligible(err) {
-			cachedClient, cache, cacheErr := a.unlockCachedClient(req.ServerURL, req.Email, req.Password)
-			if cacheErr == nil {
-				a.vault = cachedClient
-				a.offline = true
-				a.cacheSource = cache.Source
-				a.lastSyncedAt = cache.SyncedAt
-				sessionErr := a.completeLogin()
-				resp = LoginResponse{Success: true}
-				if sessionErr != nil {
-					resp.Error = "离线登录成功，但保存登录配置失败: " + sessionErr.Error()
-				}
-				return resp
+		cachedClient, cache, cacheErr := a.unlockCachedClient(req.ServerURL, req.Email, req.Password)
+		if cacheErr == nil {
+			a.vault = cachedClient
+			a.offline = true
+			a.cacheSource = cache.Source
+			a.lastSyncedAt = cache.SyncedAt
+			sessionErr := a.completeLogin()
+			resp = LoginResponse{Success: true}
+			if sessionErr != nil {
+				resp.Error = "离线登录成功，但保存登录配置失败: " + sessionErr.Error()
 			}
-			logger.Warn("在线登录失败且无法使用本地缓存: %v", cacheErr)
+			return resp
 		}
+		logger.Warn("在线登录失败且无法使用本地缓存: %v", cacheErr)
 		return LoginResponse{
 			Success: false,
 			Error:   extractErrorMessage(err),
@@ -830,6 +828,14 @@ func (a *App) emitTrayUpdate(event string, data ...interface{}) {
 func (a *App) emitMenuUpdate(loggedIn bool) {
 	if a.menu != nil {
 		a.menu.setLoggedIn(loggedIn)
+		if a.window != nil {
+			if loggedIn {
+				a.window.SetMenu(a.menu.appMenu)
+				a.window.ShowMenuBar()
+			} else {
+				a.window.HideMenuBar()
+			}
+		}
 	}
 }
 
