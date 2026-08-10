@@ -5,6 +5,8 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"runtime"
+	"sort"
+	"strings"
 	"sync"
 
 	"bw-lite/internal/logger"
@@ -43,6 +45,7 @@ type KeyEntry struct {
 type BwAgent struct {
 	mu            sync.RWMutex
 	keys          map[string]*KeyEntry // key = 公钥指纹
+	orderedKeys   []*KeyEntry          // 与 UI/Agent List 共用的稳定顺序
 	vault         *vault.Client
 	locked        bool
 	rememberAllow bool            // 记住授权状态：允许过一次后自动允许
@@ -93,26 +96,51 @@ func defaultConfirmFunc(req SignRequest) bool {
 
 // LoadKeys 从 Vault 加载 SSH 密钥
 func (a *BwAgent) LoadKeys() error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	keys, err := a.vault.GetSSHKeys()
 	if err != nil {
 		return fmt.Errorf("获取 SSH Key 失败: %w", err)
 	}
+	return a.ReplaceKeys(keys)
+}
 
-	a.keys = make(map[string]*KeyEntry)
+// ReplaceKeys 先完整解析密钥，再一次性替换 Agent 当前密钥集合。
+func (a *BwAgent) ReplaceKeys(keys []vault.DecryptedSSHKey) error {
+	newKeys := make(map[string]*KeyEntry, len(keys))
 
-	for _, k := range keys {
-		entry, err := parseKeyEntry(&k)
+	for i := range keys {
+		k := &keys[i]
+		entry, err := parseKeyEntry(k)
 		if err != nil {
-			logger.Warn("解析 SSH Key [%s] 失败: %v", k.Name, err)
-			continue
+			return fmt.Errorf("解析 SSH Key [%s] 失败: %w", k.Name, err)
 		}
-		a.keys[entry.Fingerprint] = entry
+		newKeys[entry.Fingerprint] = entry
+	}
+	ordered := make([]*KeyEntry, 0, len(newKeys))
+	for _, entry := range newKeys {
+		ordered = append(ordered, entry)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		left, right := ordered[i], ordered[j]
+		if left.Favorite != right.Favorite {
+			return left.Favorite
+		}
+		leftFold, rightFold := strings.ToLower(left.Name), strings.ToLower(right.Name)
+		if leftFold != rightFold {
+			return leftFold < rightFold
+		}
+		if left.Name != right.Name {
+			return left.Name < right.Name
+		}
+		return left.Fingerprint < right.Fingerprint
+	})
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.keys = newKeys
+	a.orderedKeys = ordered
+	for _, entry := range ordered {
 		logger.Info("已加载 SSH Key: %s (%s)", entry.Name, entry.Fingerprint)
 	}
-
 	logger.Info("共加载 %d 个 SSH Key", len(a.keys))
 	a.locked = false
 	return nil
@@ -162,7 +190,7 @@ func (a *BwAgent) lockAgent() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	for _, entry := range a.keys {
+	for _, entry := range a.orderedKeys {
 		entry.PrivateKey = nil
 		// 安全清除私钥文本（现在是 []byte，可以直接清零内存）
 		if len(entry.PrivateKeyStr) > 0 {
@@ -197,7 +225,7 @@ func (a *BwAgent) List() ([]*agent.Key, error) {
 	defer a.mu.RUnlock()
 
 	var keys []*agent.Key
-	for _, entry := range a.keys {
+	for _, entry := range a.orderedKeys {
 		if entry.PublicKey == nil {
 			continue
 		}
@@ -438,8 +466,8 @@ func (a *BwAgent) KeyList() []KeyEntry {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 
-	var list []KeyEntry
-	for _, entry := range a.keys {
+	list := make([]KeyEntry, 0, len(a.orderedKeys))
+	for _, entry := range a.orderedKeys {
 		list = append(list, *entry)
 	}
 	return list
