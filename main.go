@@ -16,13 +16,6 @@ var Version = "dev"
 func main() {
 	bw.SetPlatformAppIdentity()
 
-	// 互斥检查：同一时刻只允许运行一个 bw-lite 进程
-	if !bw.AcquireSingleInstanceLock() {
-		println("bw-lite 已经在运行中，不允许启动多个实例")
-		os.Exit(1)
-	}
-	defer bw.ReleaseSingleInstanceLock()
-
 	// 命令行参数处理
 	verbose := false
 	for _, arg := range os.Args[1:] {
@@ -39,6 +32,12 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "bw-lite",
 		Description: "轻量级 Bitwarden SSH Agent",
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.bw-lite.desktop",
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				appService.ActivateWindow()
+			},
+		},
 		Services: []application.Service{
 			application.NewService(appService),
 		},
