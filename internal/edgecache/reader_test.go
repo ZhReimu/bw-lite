@@ -29,6 +29,9 @@ func TestReaderExtractsKnownKeysWithoutWritingSnapshot(t *testing.T) {
 	if result.OrganizationSkipped != 1 {
 		t.Fatalf("组织密钥统计不正确: %d", result.OrganizationSkipped)
 	}
+	if result.Cache.MasterPasswordSalt != "custom-salt" || result.Cache.KDF.Iterations != 700000 || result.Cache.EncryptedUserKey != "2.new|wrapped|key" {
+		t.Fatalf("未优先使用新版主密码解锁材料: %#v", result.Cache)
+	}
 	if len(before) != len(after) {
 		t.Fatal("只读操作改变了快照文件数量")
 	}
@@ -62,6 +65,11 @@ func createSnapshot(t *testing.T, version string, syncedAt time.Time) string {
 		accountsKey:                            map[string]any{userID: map[string]any{"email": "user@example.com"}},
 		userKey(userID, "kdfConfig_kdfConfig"): map[string]any{"iterations": 600000, "kdfType": 0},
 		userKey(userID, "masterPassword_masterKeyEncryptedUserKey"): "2.a|b|c",
+		userKey(userID, "masterPasswordUnlock_masterPasswordUnlockKey"): map[string]any{
+			"salt":                    "custom-salt",
+			"kdf":                     map[string]any{"iterations": 700000, "kdfType": 0},
+			"masterKeyWrappedUserKey": "2.new|wrapped|key",
+		},
 		userKey(userID, "ciphers_ciphers"): map[string]vault.Cipher{
 			"personal": {ID: "personal", Type: 5, Name: "encrypted", SshKey: &vault.SshKeyData{PrivateKey: "p", PublicKey: "q", KeyFingerprint: "f"}},
 			"org":      {ID: "org", Type: 5, OrganizationID: "org-id", SshKey: &vault.SshKeyData{PrivateKey: "p"}},

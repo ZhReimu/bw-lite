@@ -326,6 +326,7 @@ func (a *App) ImportEdgeCache(req LoginRequest) LoginResponse {
 			Memory:      result.Cache.KDF.Memory,
 			Parallelism: result.Cache.KDF.Parallelism,
 		},
+		Salt:             result.Cache.MasterPasswordSalt,
 		EncryptedUserKey: result.Cache.EncryptedUserKey,
 	})
 	if err != nil {
@@ -869,6 +870,7 @@ func (a *App) unlockCachedClient(serverURL, email, password string) (*vault.Clie
 			Memory:      cache.KDF.Memory,
 			Parallelism: cache.KDF.Parallelism,
 		},
+		Salt:             cache.MasterPasswordSalt,
 		EncryptedUserKey: cache.EncryptedUserKey,
 	})
 	if err != nil {
@@ -935,8 +937,9 @@ func (a *App) syncRemoteKeys() error {
 			Memory:      material.KDF.Memory,
 			Parallelism: material.KDF.Parallelism,
 		},
-		EncryptedUserKey: material.EncryptedUserKey,
-		Ciphers:          ciphers,
+		MasterPasswordSalt: material.Salt,
+		EncryptedUserKey:   material.EncryptedUserKey,
+		Ciphers:            ciphers,
 	}
 	if err := a.cacheMgr.Save(cache); err != nil {
 		return err

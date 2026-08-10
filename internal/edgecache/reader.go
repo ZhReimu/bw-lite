@@ -78,27 +78,46 @@ func (r *Reader) Read(serverURL, email string) (*Result, error) {
 		return nil, fmt.Errorf("Edge 缓存中没有匹配邮箱的账号")
 	}
 
-	kdfRaw, err := getDecoded(db, userKey(matchedID, "kdfConfig_kdfConfig"))
-	if err != nil {
-		return nil, err
-	}
-	var kdf struct {
+	type edgeKDF struct {
 		Iterations  int    `json:"iterations"`
 		Type        int    `json:"kdfType"`
 		Memory      uint32 `json:"memory"`
 		Parallelism uint32 `json:"parallelism"`
 	}
-	if err := json.Unmarshal(kdfRaw, &kdf); err != nil {
-		return nil, fmt.Errorf("解析 Edge KDF 参数失败: %w", err)
-	}
-
-	keyRaw, err := getDecoded(db, userKey(matchedID, "masterPassword_masterKeyEncryptedUserKey"))
+	var kdf edgeKDF
+	masterPasswordSalt := normalizedEmail
+	var encryptedUserKey string
+	modernRaw, found, err := getDecodedOptional(db, userKey(matchedID, "masterPasswordUnlock_masterPasswordUnlockKey"))
 	if err != nil {
 		return nil, err
 	}
-	var encryptedUserKey string
-	if err := json.Unmarshal(keyRaw, &encryptedUserKey); err != nil {
-		return nil, fmt.Errorf("解析 Edge 加密用户密钥失败: %w", err)
+	if found {
+		var modern struct {
+			Salt                    string  `json:"salt"`
+			KDF                     edgeKDF `json:"kdf"`
+			MasterKeyWrappedUserKey string  `json:"masterKeyWrappedUserKey"`
+		}
+		if err := json.Unmarshal(modernRaw, &modern); err != nil {
+			return nil, fmt.Errorf("解析 Edge 新版主密码解锁材料失败: %w", err)
+		}
+		masterPasswordSalt = modern.Salt
+		kdf = modern.KDF
+		encryptedUserKey = modern.MasterKeyWrappedUserKey
+	} else {
+		kdfRaw, err := getDecoded(db, userKey(matchedID, "kdfConfig_kdfConfig"))
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(kdfRaw, &kdf); err != nil {
+			return nil, fmt.Errorf("解析 Edge KDF 参数失败: %w", err)
+		}
+		keyRaw, err := getDecoded(db, userKey(matchedID, "masterPassword_masterKeyEncryptedUserKey"))
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(keyRaw, &encryptedUserKey); err != nil {
+			return nil, fmt.Errorf("解析 Edge 加密用户密钥失败: %w", err)
+		}
 	}
 
 	ciphersRaw, err := getDecoded(db, userKey(matchedID, "ciphers_ciphers"))
@@ -151,8 +170,9 @@ func (r *Reader) Read(serverURL, email string) (*Result, error) {
 			Memory:      kdf.Memory,
 			Parallelism: kdf.Parallelism,
 		},
-		EncryptedUserKey: encryptedUserKey,
-		Ciphers:          ciphers,
+		MasterPasswordSalt: masterPasswordSalt,
+		EncryptedUserKey:   encryptedUserKey,
+		Ciphers:            ciphers,
 	}
 	if err := cache.Validate(); err != nil {
 		return nil, fmt.Errorf("Edge 缓存材料无效: %w", err)
@@ -182,19 +202,30 @@ func userKey(userID, suffix string) string {
 }
 
 func getDecoded(db *leveldb.DB, key string) ([]byte, error) {
+	value, found, err := getDecodedOptional(db, key)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("Edge 缓存缺少必要键 %q", key)
+	}
+	return value, nil
+}
+
+func getDecodedOptional(db *leveldb.DB, key string) ([]byte, bool, error) {
 	value, err := db.Get([]byte(key), nil)
 	if err != nil {
 		if err == leveldb.ErrNotFound {
-			return nil, fmt.Errorf("Edge 缓存缺少必要键 %q", key)
+			return nil, false, nil
 		}
-		return nil, fmt.Errorf("读取 Edge 缓存键 %q 失败: %w", key, err)
+		return nil, false, fmt.Errorf("读取 Edge 缓存键 %q 失败: %w", key, err)
 	}
 	var wrapper struct {
 		JSON  bool   `json:"__json__"`
 		Value string `json:"value"`
 	}
 	if err := json.Unmarshal(value, &wrapper); err == nil && wrapper.JSON {
-		return []byte(wrapper.Value), nil
+		return []byte(wrapper.Value), true, nil
 	}
-	return value, nil
+	return value, true, nil
 }

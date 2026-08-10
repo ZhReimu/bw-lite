@@ -12,6 +12,7 @@ const verbose = ref(false)
 const twoFactor = ref<any>(null)
 const pendingLogin = ref<any>(null)
 const edgeImporting = ref(false)
+const loggingOut = ref(false)
 const notice = ref('')
 
 // 登录处理
@@ -118,6 +119,7 @@ async function afterLogin() {
 
 // 登出处理（从登录界面登出）
 async function handleLogout() {
+  loggingOut.value = true
   try {
     const s = await App.Logout()
     state.value = s
@@ -127,6 +129,8 @@ async function handleLogout() {
     pendingLogin.value = null
   } catch (e: any) {
     error.value = e.message || '登出失败'
+  } finally {
+    loggingOut.value = false
   }
 }
 
@@ -212,6 +216,7 @@ function handleError(msg: string) {
       :error="error"
       :two-factor="twoFactor"
       :edge-importing="edgeImporting"
+      :logging-out="loggingOut"
       @login="handleLogin"
       @import-edge="handleEdgeImport"
       @two-factor="handleTwoFactor"

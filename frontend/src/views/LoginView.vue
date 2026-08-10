@@ -7,6 +7,7 @@ const props = defineProps<{
   savedEmail?: string
   error?: string
   edgeImporting?: boolean
+  loggingOut?: boolean
   twoFactor?: {
     providers: Array<{ id: number; name: string; supportsCode: boolean }>
     selectedProvider?: number
@@ -45,6 +46,15 @@ onMounted(() => {
     setTimeout(() => {
       document.getElementById('password')?.focus()
     }, 100)
+  }
+})
+
+watch(() => [props.savedServerURL, props.savedEmail], ([savedServerURL, savedEmail]) => {
+  serverURL.value = savedServerURL || ''
+  email.value = savedEmail || ''
+  hasSavedSession.value = !!(serverURL.value && email.value)
+  if (!hasSavedSession.value) {
+    password.value = ''
   }
 })
 
@@ -137,13 +147,8 @@ async function submitTwoFactor() {
   setTimeout(() => { twoFactorSubmitting.value = false }, 2000)
 }
 
-async function handleLogout() {
-  try {
-    await App.ClearSession()
-    emit('logout')
-  } catch (e: any) {
-    console.error('登出失败', e)
-  }
+function handleLogout() {
+  emit('logout')
 }
 </script>
 
@@ -365,13 +370,13 @@ async function handleLogout() {
 
       <!-- 输入主密码状态下显示登出按钮 -->
       <div v-if="hasSavedSession" class="login-actions">
-        <button class="btn btn-ghost logout-btn" @click="handleLogout">
+        <button class="btn btn-ghost logout-btn" :disabled="loggingOut" @click="handleLogout">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-icon">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" y1="12" x2="9" y2="12"/>
           </svg>
-          登出
+          {{ loggingOut ? '登出中...' : '登出' }}
         </button>
       </div>
 

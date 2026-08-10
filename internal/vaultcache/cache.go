@@ -30,15 +30,16 @@ type KDFConfig struct {
 
 // Cache 仅保存服务端密文和离线解锁所需的非明文材料。
 type Cache struct {
-	Version          int            `json:"version"`
-	ServerURL        string         `json:"serverURL"`
-	Email            string         `json:"email"`
-	UserID           string         `json:"userID,omitempty"`
-	SyncedAt         time.Time      `json:"syncedAt"`
-	Source           string         `json:"source"`
-	KDF              KDFConfig      `json:"kdf"`
-	EncryptedUserKey string         `json:"encryptedUserKey"`
-	Ciphers          []vault.Cipher `json:"ciphers"`
+	Version            int            `json:"version"`
+	ServerURL          string         `json:"serverURL"`
+	Email              string         `json:"email"`
+	UserID             string         `json:"userID,omitempty"`
+	SyncedAt           time.Time      `json:"syncedAt"`
+	Source             string         `json:"source"`
+	KDF                KDFConfig      `json:"kdf"`
+	MasterPasswordSalt string         `json:"masterPasswordSalt,omitempty"`
+	EncryptedUserKey   string         `json:"encryptedUserKey"`
+	Ciphers            []vault.Cipher `json:"ciphers"`
 }
 
 func (c *Cache) Validate() error {

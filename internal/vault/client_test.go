@@ -16,12 +16,14 @@ import (
 func TestUnlockWithMaterialAndDecryptSSHKeys(t *testing.T) {
 	const email = "user@example.com"
 	const password = "correct horse battery staple"
-	masterKey := appcrypto.DeriveMasterKeyPBKDF2(password, email, 1000)
+	const salt = "custom-master-password-salt"
+	masterKey := appcrypto.DeriveMasterKeyPBKDF2(password, salt, 1000)
 	userKey := []byte("0123456789abcdef0123456789abcdef")
 	encryptedUserKey := encryptType2(t, userKey, appcrypto.StretchKey(masterKey))
 	client := NewClient("https://vault.example")
 	material := LoginMaterial{
 		KDF:              KDFConfig{Type: 0, Iterations: 1000},
+		Salt:             salt,
 		EncryptedUserKey: encryptedUserKey,
 	}
 	if err := client.UnlockWithMaterial(email, password, material); err != nil {

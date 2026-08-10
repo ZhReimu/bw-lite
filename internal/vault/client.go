@@ -106,6 +106,7 @@ type KDFConfig struct {
 // LoginMaterial 是离线解锁所需的服务端密文材料。
 type LoginMaterial struct {
 	KDF              KDFConfig
+	Salt             string
 	EncryptedUserKey string
 }
 
@@ -344,12 +345,16 @@ func (c *Client) UnlockWithMaterial(email, password string, material LoginMateri
 	c.kdfMem = material.KDF.Memory
 	c.kdfPara = material.KDF.Parallelism
 
+	salt := strings.TrimSpace(strings.ToLower(material.Salt))
+	if salt == "" {
+		salt = email
+	}
 	var masterKey []byte
 	switch c.kdfType {
 	case 0:
-		masterKey = crypto.DeriveMasterKeyPBKDF2(password, email, c.kdfIter)
+		masterKey = crypto.DeriveMasterKeyPBKDF2(password, salt, c.kdfIter)
 	case 1:
-		masterKey = crypto.DeriveMasterKeyArgon2(password, email, c.kdfMem, uint32(c.kdfIter), c.kdfPara)
+		masterKey = crypto.DeriveMasterKeyArgon2(password, salt, c.kdfMem, uint32(c.kdfIter), c.kdfPara)
 	default:
 		return fmt.Errorf("不支持的 KDF 类型: %d", c.kdfType)
 	}
@@ -670,6 +675,7 @@ func (c *Client) GetLoginMaterial() LoginMaterial {
 			Memory:      c.kdfMem,
 			Parallelism: c.kdfPara,
 		},
+		Salt:             c.email,
 		EncryptedUserKey: c.encryptedUserKey,
 	}
 }
