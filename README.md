@@ -123,11 +123,10 @@ Docker，本仓库环境中可按需跳过。
 下次启动时，登录页会自动填充已保存的服务器地址和邮箱，只需要重新输入主密码。数据目录位于可执行文件同级的 `data`：
 
 ```text
-./data/session.json
 ./data/vault-cache.json
 ```
 
-`session.json` 只包含登录配置和可选 2FA 记住令牌。`vault-cache.json` 保存个人 SSH Key 密文、KDF 参数和主密钥加密的用户密钥，用于服务器不可用时离线解锁。两者都不包含主密码、access token、refresh token、解密后的用户密钥或私钥明文。
+`vault-cache.json` 统一保存登录服务器、邮箱、可选 2FA 记住令牌、“记住授权”设置，以及用于离线解锁的个人 SSH Key 密文、KDF 参数和主密钥加密的用户密钥。它不包含主密码、access token、refresh token、解密后的用户密钥或私钥明文。缓存格式不兼容旧版本，版本不匹配或内容损坏时应用会直接报告读取错误。
 
 使用默认构建产物时，实际数据目录为 `build/bin/data`。
 
@@ -244,9 +243,9 @@ bw-lite/
 │   ├── app/                        # Wails 后端服务、菜单、托盘、窗口生命周期
 │   ├── crypto/                     # Bitwarden EncString 解密和密钥派生
 │   ├── logger/                     # 日志等级
-│   ├── session/                    # 本地登录配置保存
 │   ├── sshagent/                   # SSH Agent 协议、socket/named pipe、签名确认
-│   └── vault/                      # Vaultwarden API 客户端
+│   ├── vault/                      # Vaultwarden API 客户端
+│   └── vaultcache/                 # 账号设置与加密密码库缓存
 ├── frontend/
 │   ├── src/                        # Vue 登录页、主界面和全局样式
 │   ├── bindings/                   # Wails 生成的前端绑定
@@ -264,7 +263,7 @@ bw-lite/
 - 主密码不会保存到磁盘。
 - 登录成功后只持有内存中的 access token 和解密密钥。
 - 锁定密码库会清空内存中的私钥文本、签名器、access token、对称密钥和自动授权记录。
-- 会话文件权限使用 `0600` 写入，但其中可能包含 2FA 记住令牌，仍应按敏感文件处理。
+- `vault-cache.json` 使用 `0600` 权限写入，其中可能包含 2FA 记住令牌，仍应按敏感文件处理。
 - `-v`/`--verbose` 会输出详细的请求、密钥派生参数和解密过程信息，但不会输出主密钥、用户密钥或主密码哈希。
 
 ## License

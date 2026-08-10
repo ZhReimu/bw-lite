@@ -13,7 +13,7 @@ import (
 	"bw-lite/internal/vault"
 )
 
-const CurrentVersion = 1
+const CurrentVersion = 2
 
 const (
 	SourceRemote = "remote"
@@ -28,18 +28,20 @@ type KDFConfig struct {
 	Parallelism uint32 `json:"parallelism,omitempty"`
 }
 
-// Cache 仅保存服务端密文和离线解锁所需的非明文材料。
+// Cache 统一保存账号设置、2FA 记住令牌和离线解锁所需的密文材料。
 type Cache struct {
-	Version            int            `json:"version"`
-	ServerURL          string         `json:"serverURL"`
-	Email              string         `json:"email"`
-	UserID             string         `json:"userID,omitempty"`
-	SyncedAt           time.Time      `json:"syncedAt"`
-	Source             string         `json:"source"`
-	KDF                KDFConfig      `json:"kdf"`
-	MasterPasswordSalt string         `json:"masterPasswordSalt,omitempty"`
-	EncryptedUserKey   string         `json:"encryptedUserKey"`
-	Ciphers            []vault.Cipher `json:"ciphers"`
+	Version                int            `json:"version"`
+	ServerURL              string         `json:"serverURL"`
+	Email                  string         `json:"email"`
+	TwoFactorRememberToken string         `json:"twoFactorRememberToken,omitempty"`
+	RememberAllow          bool           `json:"rememberAllow"`
+	UserID                 string         `json:"userID,omitempty"`
+	SyncedAt               time.Time      `json:"syncedAt,omitempty"`
+	Source                 string         `json:"source,omitempty"`
+	KDF                    KDFConfig      `json:"kdf,omitempty"`
+	MasterPasswordSalt     string         `json:"masterPasswordSalt,omitempty"`
+	EncryptedUserKey       string         `json:"encryptedUserKey,omitempty"`
+	Ciphers                []vault.Cipher `json:"ciphers,omitempty"`
 }
 
 func (c *Cache) Validate() error {
@@ -52,6 +54,9 @@ func (c *Cache) Validate() error {
 	if strings.TrimSpace(c.ServerURL) == "" || strings.TrimSpace(c.Email) == "" {
 		return fmt.Errorf("缓存账号信息不完整")
 	}
+	if !c.HasVaultData() {
+		return nil
+	}
 	if c.KDF.Type != 0 && c.KDF.Type != 1 {
 		return fmt.Errorf("不支持的 KDF 类型: %d", c.KDF.Type)
 	}
@@ -59,6 +64,16 @@ func (c *Cache) Validate() error {
 		return fmt.Errorf("缓存解锁信息不完整")
 	}
 	return nil
+}
+
+// HasVaultData 判断缓存是否包含可用于离线解锁的完整密码库材料。
+func (c *Cache) HasVaultData() bool {
+	if c == nil {
+		return false
+	}
+	return !c.SyncedAt.IsZero() || c.Source != "" || c.KDF.Type != 0 || c.KDF.Iterations != 0 ||
+		c.KDF.Memory != 0 || c.KDF.Parallelism != 0 || c.MasterPasswordSalt != "" ||
+		c.EncryptedUserKey != "" || len(c.Ciphers) != 0
 }
 
 type Manager struct {

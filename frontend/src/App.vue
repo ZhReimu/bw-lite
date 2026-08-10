@@ -193,6 +193,7 @@ onMounted(async () => {
     }
   } catch (e: any) {
     console.error('初始化失败', e)
+    error.value = e.message || '读取本地配置失败'
   } finally {
     loading.value = false
   }

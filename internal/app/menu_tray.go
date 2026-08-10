@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"runtime"
 
+	"bw-lite/internal/logger"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -52,7 +54,9 @@ func BuildAppMenu(app *application.App, appService *App, window *application.Web
 	refs.mRemember = fileMenu.AddCheckbox("记住授权", false).
 		OnClick(func(ctx *application.Context) {
 			newVal := refs.mRemember.Checked()
-			appService.SetRemember(newVal)
+			if _, err := appService.SetRemember(newVal); err != nil {
+				logger.Warn("保存记住授权设置失败: %v", err)
+			}
 			app.Event.Emit("state-changed", appService.GetState())
 		})
 

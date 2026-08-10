@@ -16,7 +16,6 @@ import (
 	"time"
 
 	appcrypto "bw-lite/internal/crypto"
-	"bw-lite/internal/session"
 	"bw-lite/internal/vault"
 	"bw-lite/internal/vaultcache"
 
@@ -33,7 +32,6 @@ func TestLoginFallsBackToEncryptedCacheOnServerFailure(t *testing.T) {
 	const password = "offline-password"
 	root := t.TempDir()
 	application := NewApp("test")
-	application.sessMgr = session.NewManagerAt(filepath.Join(root, "data"), "")
 	application.cacheMgr = vaultcache.NewManagerAt(filepath.Join(root, "data"))
 	cache := offlineTestCache(t, server.URL, email, password)
 	if err := application.cacheMgr.Save(cache); err != nil {
@@ -47,6 +45,16 @@ func TestLoginFallsBackToEncryptedCacheOnServerFailure(t *testing.T) {
 	state := application.LoadKeys()
 	if !state.LoggedIn || !state.Offline || state.KeyCount != 1 || state.CacheSource != vaultcache.SourceRemote {
 		t.Fatalf("离线状态不正确: %#v", state)
+	}
+	state, err := application.SetRemember(true)
+	if err != nil || !state.Remember {
+		t.Fatalf("保存记住授权失败: %#v, %v", state, err)
+	}
+	restarted := NewApp("test")
+	restarted.cacheMgr = vaultcache.NewManagerAt(filepath.Join(root, "data"))
+	saved, err := restarted.GetSavedSession()
+	if err != nil || saved == nil || saved.Email != email || !restarted.GetState().Remember {
+		t.Fatalf("重启后未恢复账号配置和记住授权: %#v, %#v, %v", saved, restarted.GetState(), err)
 	}
 	if response := application.Login(LoginRequest{ServerURL: server.URL, Email: email, Password: "wrong"}); response.Success {
 		t.Fatal("错误密码不应通过缓存登录")
@@ -67,7 +75,6 @@ func TestLoginFallsBackToEncryptedCacheOnAuthenticationFailure(t *testing.T) {
 	const password = "offline-password"
 	root := t.TempDir()
 	application := NewApp("test")
-	application.sessMgr = session.NewManagerAt(filepath.Join(root, "data"), "")
 	application.cacheMgr = vaultcache.NewManagerAt(filepath.Join(root, "data"))
 	if err := application.cacheMgr.Save(offlineTestCache(t, server.URL, email, password)); err != nil {
 		t.Fatal(err)

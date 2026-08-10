@@ -13,7 +13,6 @@ import (
 
 	"bw-lite/internal/edgecache"
 	"bw-lite/internal/logger"
-	"bw-lite/internal/session"
 	"bw-lite/internal/sshagent"
 	"bw-lite/internal/vault"
 	"bw-lite/internal/vaultcache"
@@ -27,7 +26,6 @@ type App struct {
 	window     *application.WebviewWindow
 	vault      *vault.Client
 	agent      *sshagent.BwAgent
-	sessMgr    *session.Manager
 	cacheMgr   *vaultcache.Manager
 	edgeReader *edgecache.Reader
 	menu       *MenuRefs
@@ -59,7 +57,6 @@ type App struct {
 // NewApp 创建应用实例
 func NewApp(version string) *App {
 	return &App{
-		sessMgr:    session.NewManager(),
 		cacheMgr:   vaultcache.NewManager(),
 		edgeReader: edgecache.NewReader(),
 		version:    version,
@@ -201,15 +198,19 @@ type State struct {
 }
 
 // GetSavedSession 获取保存的登录配置
-func (a *App) GetSavedSession() *LoginRequest {
-	saved, err := a.sessMgr.Load()
-	if err != nil || saved == nil {
-		return nil
+func (a *App) GetSavedSession() (*LoginRequest, error) {
+	cache, err := a.cacheMgr.Load()
+	if err != nil {
+		return nil, err
 	}
+	if cache == nil {
+		return nil, nil
+	}
+	a.applyCacheSettings(cache)
 	return &LoginRequest{
-		ServerURL: saved.ServerURL,
-		Email:     saved.Email,
-	}
+		ServerURL: cache.ServerURL,
+		Email:     cache.Email,
+	}, nil
 }
 
 // Login 登录 Vaultwarden
@@ -237,12 +238,15 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	client := vault.NewClient(req.ServerURL)
 
 	// 恢复 2FA 记住令牌
-	saved, _ := a.sessMgr.Load()
-	if saved != nil && saved.TwoFactorRememberToken != "" {
-		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+	savedCache, err := a.cacheMgr.Load()
+	if err != nil {
+		return LoginResponse{Success: false, Error: err.Error()}
+	}
+	if cacheMatchesAccount(savedCache, req.ServerURL, req.Email) {
+		a.applyCacheSettings(savedCache)
+		client.SetTwoFactorRememberToken(savedCache.TwoFactorRememberToken)
 	}
 
-	var err error
 	if req.HasTwoFactorRequest || strings.TrimSpace(req.TwoFactorToken) != "" {
 		err = client.LoginWithTwoFactor(req.Email, req.Password, vault.TwoFactorAuth{
 			Provider: req.TwoFactorProvider,
@@ -262,10 +266,10 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 			a.offline = true
 			a.cacheSource = cache.Source
 			a.lastSyncedAt = cache.SyncedAt
-			sessionErr := a.completeLogin()
+			profileErr := a.completeLogin()
 			resp = LoginResponse{Success: true}
-			if sessionErr != nil {
-				resp.Error = "离线登录成功，但保存登录配置失败: " + sessionErr.Error()
+			if profileErr != nil {
+				resp.Error = "离线登录成功，但保存登录配置失败: " + profileErr.Error()
 			}
 			return resp
 		}
@@ -279,11 +283,11 @@ func (a *App) Login(req LoginRequest) (resp LoginResponse) {
 	a.vault = client
 	a.offline = false
 	a.cacheSource = vaultcache.SourceRemote
-	sessionErr := a.completeLogin()
+	profileErr := a.completeLogin()
 
 	resp = LoginResponse{Success: true}
-	if sessionErr != nil {
-		resp.Error = "登录成功，但保存登录配置失败: " + sessionErr.Error()
+	if profileErr != nil {
+		resp.Error = "登录成功，但保存登录配置失败: " + profileErr.Error()
 	}
 	return resp
 }
@@ -312,9 +316,12 @@ func (a *App) ImportEdgeCache(req LoginRequest) LoginResponse {
 	}
 
 	client := vault.NewClient(result.Cache.ServerURL)
-	if saved, _ := a.sessMgr.Load(); saved != nil {
-		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+	if existing != nil {
+		result.Cache.TwoFactorRememberToken = existing.TwoFactorRememberToken
+		result.Cache.RememberAllow = existing.RememberAllow
 	}
+	a.applyCacheSettings(result.Cache)
+	client.SetTwoFactorRememberToken(result.Cache.TwoFactorRememberToken)
 	err = client.UnlockWithMaterial(result.Cache.Email, req.Password, vault.LoginMaterial{
 		KDF: vault.KDFConfig{
 			Type:        result.Cache.KDF.Type,
@@ -425,10 +432,13 @@ func (a *App) RefreshKeys(req LoginRequest) LoginResponse {
 		req.ServerURL = a.vault.GetServerURL()
 		req.Email = a.vault.GetEmail()
 		client := vault.NewClient(req.ServerURL)
-		if saved, _ := a.sessMgr.Load(); saved != nil {
-			client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+		cache, err := a.cacheMgr.Load()
+		if err != nil {
+			return LoginResponse{Success: false, Error: err.Error()}
 		}
-		var err error
+		if cacheMatchesAccount(cache, req.ServerURL, req.Email) {
+			client.SetTwoFactorRememberToken(cache.TwoFactorRememberToken)
+		}
 		if req.HasTwoFactorRequest || strings.TrimSpace(req.TwoFactorToken) != "" {
 			err = client.LoginWithTwoFactor(req.Email, req.Password, vault.TwoFactorAuth{
 				Provider: req.TwoFactorProvider,
@@ -568,9 +578,13 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 	client.SetEmail(email)
 
 	// 恢复 2FA 记住令牌
-	saved, _ := a.sessMgr.Load()
-	if saved != nil && saved.TwoFactorRememberToken != "" {
-		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
+	cache, cacheErr := a.cacheMgr.Load()
+	if cacheErr != nil {
+		a.emitUnlockError(cacheErr.Error())
+		return a.GetState()
+	}
+	if cacheMatchesAccount(cache, serverURL, email) {
+		client.SetTwoFactorRememberToken(cache.TwoFactorRememberToken)
 	}
 
 	err := client.Login(email, req.Password)
@@ -604,7 +618,8 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 }
 
 // SetRemember 设置记住授权
-func (a *App) SetRemember(remember bool) *State {
+func (a *App) SetRemember(remember bool) (*State, error) {
+	previous := a.remember
 	a.remember = remember
 	if a.agent != nil {
 		a.agent.SetRememberAllow(remember)
@@ -613,7 +628,17 @@ func (a *App) SetRemember(remember bool) *State {
 	if a.menu != nil {
 		a.menu.setRemember(remember)
 	}
-	return a.GetState()
+	if err := a.persistCacheProfile(); err != nil {
+		a.remember = previous
+		if a.agent != nil {
+			a.agent.SetRememberAllow(previous)
+		}
+		if a.menu != nil {
+			a.menu.setRemember(previous)
+		}
+		return a.GetState(), err
+	}
+	return a.GetState(), nil
 }
 
 // SetVerbose 设置调试日志
@@ -680,9 +705,6 @@ func (a *App) Logout() *State {
 	a.offline = false
 	a.cacheSource = ""
 	a.lastSyncedAt = time.Time{}
-	if err := a.sessMgr.Clear(); err != nil {
-		logger.Warn("清除会话失败: %v", err)
-	}
 	if err := a.cacheMgr.Clear(); err != nil {
 		logger.Warn("清除密码库缓存失败: %v", err)
 	}
@@ -693,9 +715,6 @@ func (a *App) Logout() *State {
 
 // ClearSession 清除保存的登录配置
 func (a *App) ClearSession() error {
-	if err := a.sessMgr.Clear(); err != nil {
-		return err
-	}
 	return a.cacheMgr.Clear()
 }
 
@@ -729,6 +748,18 @@ func (a *App) ShowWindow() {
 	if window != nil {
 		window.Show()
 	}
+}
+
+// ActivateWindow 恢复并置前主窗口，用于响应重复启动请求。
+func (a *App) ActivateWindow() {
+	a.SetLightweightMode(false)
+	window := a.EnsureWindow()
+	if window == nil {
+		return
+	}
+	window.Show()
+	window.UnMinimise()
+	window.Focus()
 }
 
 // EnsureWindow 确保主窗口存在，不存在时重新创建
@@ -839,18 +870,42 @@ func (a *App) emitMenuUpdate(loggedIn bool) {
 	}
 }
 
-// completeLogin 登录成功后的处理，返回会话保存错误（不中断登录）
-func (a *App) completeLogin() error {
-	sess := &session.Session{
-		ServerURL:              a.vault.GetServerURL(),
-		Email:                  a.vault.GetEmail(),
-		TwoFactorRememberToken: a.vault.GetTwoFactorRememberToken(),
+func (a *App) applyCacheSettings(cache *vaultcache.Cache) {
+	if cache == nil {
+		return
 	}
-	if err := a.sessMgr.Save(sess); err != nil {
-		logger.Warn("保存登录配置失败: %v", err)
+	a.remember = cache.RememberAllow
+	if a.agent != nil {
+		a.agent.SetRememberAllow(a.remember)
+	}
+	if a.menu != nil {
+		a.menu.setRemember(a.remember)
+	}
+}
+
+func (a *App) persistCacheProfile() error {
+	if a.vault == nil {
+		return fmt.Errorf("尚未登录")
+	}
+	cache, err := a.cacheMgr.Load()
+	if err != nil {
 		return err
 	}
-	return nil
+	serverURL := a.vault.GetServerURL()
+	email := a.vault.GetEmail()
+	if !cacheMatchesAccount(cache, serverURL, email) {
+		cache = &vaultcache.Cache{Version: vaultcache.CurrentVersion}
+	}
+	cache.ServerURL = serverURL
+	cache.Email = email
+	cache.TwoFactorRememberToken = a.vault.GetTwoFactorRememberToken()
+	cache.RememberAllow = a.remember
+	return a.cacheMgr.Save(cache)
+}
+
+// completeLogin 登录成功后将账号配置合并写入密码库缓存。
+func (a *App) completeLogin() error {
+	return a.persistCacheProfile()
 }
 
 func (a *App) unlockCachedClient(serverURL, email, password string) (*vault.Client, *vaultcache.Cache, error) {
@@ -861,14 +916,15 @@ func (a *App) unlockCachedClient(serverURL, email, password string) (*vault.Clie
 	if cache == nil {
 		return nil, nil, fmt.Errorf("没有可用的本地密码库缓存")
 	}
+	if !cache.HasVaultData() {
+		return nil, nil, fmt.Errorf("本地缓存不包含可用的密码库数据")
+	}
 	if strings.TrimRight(strings.TrimSpace(cache.ServerURL), "/") != strings.TrimRight(strings.TrimSpace(serverURL), "/") ||
 		!strings.EqualFold(strings.TrimSpace(cache.Email), strings.TrimSpace(email)) {
 		return nil, nil, fmt.Errorf("本地缓存与当前服务器或邮箱不匹配")
 	}
 	client := vault.NewClient(cache.ServerURL)
-	if saved, _ := a.sessMgr.Load(); saved != nil {
-		client.SetTwoFactorRememberToken(saved.TwoFactorRememberToken)
-	}
+	client.SetTwoFactorRememberToken(cache.TwoFactorRememberToken)
 	err = client.UnlockWithMaterial(cache.Email, password, vault.LoginMaterial{
 		KDF: vault.KDFConfig{
 			Type:        cache.KDF.Type,
@@ -894,6 +950,9 @@ func (a *App) loadKeys() error {
 		if cache == nil {
 			return fmt.Errorf("没有可用的本地密码库缓存")
 		}
+		if !cache.HasVaultData() {
+			return fmt.Errorf("本地缓存不包含可用的密码库数据")
+		}
 		return a.installCachedKeys(cache)
 	}
 
@@ -902,7 +961,7 @@ func (a *App) loadKeys() error {
 			return err
 		}
 		cache, cacheErr := a.cacheMgr.Load()
-		if cacheErr != nil || cache == nil {
+		if cacheErr != nil || cache == nil || !cache.HasVaultData() {
 			return err
 		}
 		if !a.cacheMatchesCurrentAccount(cache) {
@@ -932,11 +991,13 @@ func (a *App) syncRemoteKeys() error {
 	material := a.vault.GetLoginMaterial()
 	syncedAt := time.Now().UTC()
 	cache := &vaultcache.Cache{
-		Version:   vaultcache.CurrentVersion,
-		ServerURL: a.vault.GetServerURL(),
-		Email:     a.vault.GetEmail(),
-		SyncedAt:  syncedAt,
-		Source:    vaultcache.SourceRemote,
+		Version:                vaultcache.CurrentVersion,
+		ServerURL:              a.vault.GetServerURL(),
+		Email:                  a.vault.GetEmail(),
+		TwoFactorRememberToken: a.vault.GetTwoFactorRememberToken(),
+		RememberAllow:          a.remember,
+		SyncedAt:               syncedAt,
+		Source:                 vaultcache.SourceRemote,
 		KDF: vaultcache.KDFConfig{
 			Type:        material.KDF.Type,
 			Iterations:  material.KDF.Iterations,
@@ -1000,8 +1061,15 @@ func (a *App) cacheMatchesCurrentAccount(cache *vaultcache.Cache) bool {
 	if cache == nil || a.vault == nil {
 		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(cache.Email), strings.TrimSpace(a.vault.GetEmail())) &&
-		strings.TrimRight(strings.TrimSpace(cache.ServerURL), "/") == strings.TrimRight(strings.TrimSpace(a.vault.GetServerURL()), "/")
+	return cacheMatchesAccount(cache, a.vault.GetServerURL(), a.vault.GetEmail())
+}
+
+func cacheMatchesAccount(cache *vaultcache.Cache, serverURL, email string) bool {
+	if cache == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(cache.Email), strings.TrimSpace(email)) &&
+		strings.TrimRight(strings.TrimSpace(cache.ServerURL), "/") == strings.TrimRight(strings.TrimSpace(serverURL), "/")
 }
 
 // extractErrorMessage 从错误信息中提取用户友好的消息
