@@ -154,7 +154,7 @@ Windows 默认配置文件中的源路径：
 %LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Extensions\nngceckbapebfimnlniiiahkandclblb\2026.7.0_0\manifest.json
 ```
 
-将第一个目录完整复制为 `leveldb`，并复制第二个文件到快照根目录。登录页填写同一账号的服务器、邮箱和主密码后点击“从 Edge 缓存导入”。导入过程以只读模式打开快照，只导入个人 SSH Key；组织 SSH Key 会跳过。已有同账号缓存时，仅接受同步时间更新的 Edge 快照。
+将第一个目录完整复制为 `leveldb`，并复制第二个文件到快照根目录。登录页填写同一账号的服务器、邮箱和登录主密码后点击“使用主密码从 Edge 缓存导入”。这里必须使用登录 Bitwarden/Vaultwarden 时的主密码，不能使用 Edge PIN、Windows Hello、验证码或系统密码。导入过程以只读模式打开快照，只导入个人 SSH Key；组织 SSH Key 会跳过。已有同账号缓存时，仅接受同步时间更新的 Edge 快照。
 
 ## SSH Agent 配置
 

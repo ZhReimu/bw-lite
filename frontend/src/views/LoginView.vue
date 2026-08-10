@@ -269,6 +269,11 @@ async function handleLogout() {
           {{ submitting ? '登录中...' : '登录' }}
         </button>
 
+        <div class="edge-import-requirement">
+          <strong>从 Edge 导入前必须填写登录主密码</strong>
+          <span>请输入该 Bitwarden/Vaultwarden 账号的登录主密码，不是 Edge PIN、Windows Hello、验证码或系统密码。</span>
+        </div>
+
         <button
           type="button"
           class="btn btn-ghost edge-import-btn"
@@ -276,10 +281,10 @@ async function handleLogout() {
           @click.prevent="importEdge"
         >
           <span v-if="edgeImporting" class="btn-spinner"></span>
-          {{ edgeImporting ? '正在检查并导入...' : '从 Edge 缓存导入' }}
+          {{ edgeImporting ? '正在使用主密码解锁并导入...' : '使用主密码从 Edge 缓存导入' }}
         </button>
         <p class="edge-import-help">
-          {{ edgeImporting ? '正在只读检查 data/edge-bitwarden-cache，请稍候' : '仅支持 Bitwarden Edge 2026.7.0 快照' }}
+          {{ edgeImporting ? '主密码派生可能需要几秒钟，请稍候' : '只读访问 data/edge-bitwarden-cache，仅支持 Bitwarden Edge 2026.7.0 快照' }}
         </p>
       </form>
 
@@ -385,6 +390,7 @@ async function handleLogout() {
   height: 100%;
   padding: 24px;
   background: var(--md-surface);
+  overflow-y: auto;
 }
 
 .login-card {
@@ -668,6 +674,24 @@ async function handleLogout() {
   border: 1px solid var(--md-outline-variant);
 }
 
+.edge-import-requirement {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  margin-top: -4px;
+  border-radius: 10px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.edge-import-requirement strong {
+  color: var(--md-on-surface);
+  font-size: 12px;
+}
+
 .edge-import-help {
   margin-top: -12px;
   color: var(--md-on-surface-variant);
@@ -707,7 +731,8 @@ async function handleLogout() {
 }
 
 .login-footer {
-  margin-top: 24px;
+  margin-top: 12px;
+  padding-bottom: 8px;
   text-align: center;
 }
 

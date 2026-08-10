@@ -329,7 +329,11 @@ func (a *App) ImportEdgeCache(req LoginRequest) LoginResponse {
 		EncryptedUserKey: result.Cache.EncryptedUserKey,
 	})
 	if err != nil {
-		return LoginResponse{Success: false, Error: extractErrorMessage(err)}
+		logger.Warn("Edge 缓存解锁失败: %v", err)
+		return LoginResponse{
+			Success: false,
+			Error:   "无法解锁 Edge 缓存。请确认输入的是该 Bitwarden/Vaultwarden 账号的登录主密码，而不是 Edge PIN、Windows Hello、验证码或系统密码；如果主密码确认无误，请完全退出 Edge 后重新复制最新缓存快照。",
+		}
 	}
 	keys, err := client.DecryptSSHKeys(result.Cache.Ciphers)
 	if err != nil {
