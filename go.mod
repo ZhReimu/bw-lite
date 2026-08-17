@@ -5,7 +5,7 @@ go 1.26
 require (
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/syndtr/goleveldb v1.0.0
-	github.com/wailsapp/wails/v3 v3.0.0-alpha2.116
+	github.com/wailsapp/wails/v3 v3.0.0-beta.9
 	golang.org/x/crypto v0.53.0
 	golang.org/x/sys v0.46.0
 )
