@@ -30,6 +30,8 @@ const refreshError = ref('')
 const refreshPassword = ref('')
 const refreshToken = ref('')
 const refreshSubmitting = ref(false)
+const refreshing = ref(false)
+const refreshBusy = computed(() => refreshing.value || refreshSubmitting.value)
 const refreshChallenge = ref<any>(null)
 const refreshProvider = ref<number | null>(null)
 const refreshRemember = ref(true)
@@ -58,10 +60,13 @@ const lastSyncedText = computed(() => {
 })
 
 async function refresh() {
+  if (refreshBusy.value || refreshDialogVisible.value) return
   if (props.state?.offline) {
     openRefreshDialog()
     return
   }
+  refreshing.value = true
+  localError.value = ''
   try {
     const resp = await App.RefreshKeys({})
     if (!resp.success) {
@@ -75,6 +80,8 @@ async function refresh() {
     localError.value = resp.error || ''
   } catch (e: any) {
     localError.value = e.message
+  } finally {
+    refreshing.value = false
   }
 }
 
@@ -113,7 +120,7 @@ async function sendRefreshEmailCode() {
 }
 
 async function submitRefresh() {
-  if (!refreshPassword.value) return
+  if (!refreshPassword.value || refreshBusy.value) return
   refreshSubmitting.value = true
   refreshError.value = ''
   try {
@@ -364,8 +371,8 @@ const displayError = computed(() => props.error || localError.value)
         <span class="badge" :class="statusBadge">{{ statusText }}</span>
       </div>
       <div class="status-right">
-        <button class="icon-btn refresh-btn" type="button" title="刷新远端密钥" @click="refresh">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg">
+        <button class="icon-btn refresh-btn" type="button" :title="refreshBusy ? '正在刷新远端密钥' : '刷新远端密钥'" :disabled="refreshBusy" :aria-busy="refreshBusy" @click="refresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-svg" :class="{ spinning: refreshBusy }">
             <polyline points="23 4 23 10 17 10"/>
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
@@ -656,6 +663,10 @@ const displayError = computed(() => props.error || localError.value)
 .refresh-btn {
   width: 32px;
   height: 32px;
+}
+
+.refresh-btn .spinning {
+  animation: spin 0.8s linear infinite;
 }
 
 .cache-meta {
