@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -131,7 +132,16 @@ func IsOfflineEligible(err error) bool {
 	return errors.As(err, &urlErr)
 }
 
-var httpClient = &http.Client{Timeout: 10 * time.Second}
+var httpClient = func() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// 拨号时间需短于整个请求，避免不可达的 IP 耗尽请求时间。
+	transport.DialContext = (&net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext
+	transport.TLSHandshakeTimeout = 5 * time.Second
+	return &http.Client{Transport: transport, Timeout: 20 * time.Second}
+}()
 
 // NewClient 创建 Vaultwarden 客户端
 func NewClient(serverURL string) *Client {
