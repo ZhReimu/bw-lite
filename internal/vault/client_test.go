@@ -6,12 +6,84 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	appcrypto "bw-lite/internal/crypto"
 )
+
+func TestPreparePasswordLoginPreloginEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       int
+		legacyStatus int
+		wantStatus   int
+	}{
+		{name: "Vaultwarden 1.37.4", status: http.StatusOK},
+		{name: "旧版服务端", status: http.StatusNotFound, legacyStatus: http.StatusOK},
+		{name: "认证失败不回退", status: http.StatusUnauthorized, wantStatus: http.StatusUnauthorized},
+		{name: "限流不回退", status: http.StatusTooManyRequests, wantStatus: http.StatusTooManyRequests},
+		{name: "服务故障不回退", status: http.StatusServiceUnavailable, wantStatus: http.StatusServiceUnavailable},
+		{name: "旧接口失败", status: http.StatusNotFound, legacyStatus: http.StatusBadRequest, wantStatus: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+				if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+					t.Errorf("prelogin 请求格式错误: %s, %s", r.Method, r.Header.Get("Content-Type"))
+				}
+				var req preloginRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email != "user@example.com" {
+					t.Errorf("prelogin 邮箱错误: %#v, %v", req, err)
+				}
+				status := tc.status
+				switch r.URL.Path {
+				case "/vault/identity/accounts/prelogin":
+				case "/vault/api/accounts/prelogin":
+					status = tc.legacyStatus
+				default:
+					t.Errorf("意外请求地址: %s", r.URL.Path)
+					status = http.StatusNotFound
+				}
+				w.WriteHeader(status)
+				if status == http.StatusOK {
+					fmt.Fprint(w, `{"kdf":0,"kdfIterations":1000,"kdfMemory":null,"kdfParallelism":null}`)
+				}
+			}))
+			defer server.Close()
+
+			client := NewClient(server.URL + "/vault/")
+			email, key, hash, err := client.preparePasswordLogin(" User@Example.com ", "password")
+			wantPaths := []string{"/vault/identity/accounts/prelogin"}
+			if tc.status == http.StatusNotFound {
+				wantPaths = append(wantPaths, "/vault/api/accounts/prelogin")
+			}
+			if !slices.Equal(paths, wantPaths) {
+				t.Fatalf("请求路径错误: %v, 期望 %v", paths, wantPaths)
+			}
+			if tc.wantStatus != 0 {
+				if httpErr, ok := errors.AsType[*HTTPError](err); !ok || httpErr.StatusCode != tc.wantStatus {
+					t.Fatalf("未保留 prelogin 错误状态: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantKey := appcrypto.DeriveMasterKeyPBKDF2("password", "user@example.com", 1000)
+			if email != "user@example.com" || !slices.Equal(key, wantKey) || hash != appcrypto.DeriveMasterPasswordHash(wantKey, "password") {
+				t.Fatal("未使用服务端 KDF 参数和规范化邮箱派生登录凭据")
+			}
+		})
+	}
+}
 
 func TestUnlockWithMaterialAndDecryptSSHKeys(t *testing.T) {
 	const email = "user@example.com"

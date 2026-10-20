@@ -210,7 +210,12 @@ func (c *Client) preparePasswordLogin(email, password string) (string, []byte, s
 	// 1. Prelogin：获取 KDF 参数
 	preloginReq := preloginRequest{Email: email}
 	preloginResp := &preloginResponse{}
-	if err := c.doJSONRequest("POST", "/api/accounts/prelogin", preloginReq, nil, preloginResp); err != nil {
+	err := c.doJSONRequest("POST", "/identity/accounts/prelogin", preloginReq, nil, preloginResp)
+	if httpErr, ok := errors.AsType[*HTTPError](err); ok && httpErr.StatusCode == http.StatusNotFound {
+		// 旧版服务端可能只提供 /api 下的 prelogin，其他错误直接返回。
+		err = c.doJSONRequest("POST", "/api/accounts/prelogin", preloginReq, nil, preloginResp)
+	}
+	if err != nil {
 		return "", nil, "", fmt.Errorf("prelogin 失败: %w", err)
 	}
 
