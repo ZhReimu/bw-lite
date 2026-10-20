@@ -26,6 +26,7 @@ const keyMenuOffset = 8
 const signDialogVisible = ref(false)
 const signRequest = ref<any>(null)
 const refreshDialogVisible = ref(false)
+const refreshError = ref('')
 const refreshPassword = ref('')
 const refreshToken = ref('')
 const refreshSubmitting = ref(false)
@@ -78,6 +79,7 @@ async function refresh() {
 }
 
 function openRefreshDialog() {
+  refreshError.value = ''
   refreshDialogVisible.value = true
   refreshChallenge.value = null
   refreshToken.value = ''
@@ -95,6 +97,7 @@ function closeRefreshDialog() {
 async function sendRefreshEmailCode() {
   if (!refreshPassword.value || !props.state?.serverURL || !props.state?.email) return
   refreshEmailSending.value = true
+  refreshError.value = ''
   try {
     await App.SendTwoFactorEmail({
       serverURL: props.state.serverURL,
@@ -103,7 +106,7 @@ async function sendRefreshEmailCode() {
     })
     refreshEmailSent.value = true
   } catch (e: any) {
-    localError.value = e.message || '发送邮箱验证码失败'
+    refreshError.value = e.message || '发送邮箱验证码失败'
   } finally {
     refreshEmailSending.value = false
   }
@@ -112,7 +115,7 @@ async function sendRefreshEmailCode() {
 async function submitRefresh() {
   if (!refreshPassword.value) return
   refreshSubmitting.value = true
-  localError.value = ''
+  refreshError.value = ''
   try {
     const resp = await App.RefreshKeys({
       password: refreshPassword.value,
@@ -132,16 +135,17 @@ async function submitRefresh() {
       return
     }
     if (!resp.success) {
-      localError.value = resp.error || '刷新失败'
+      refreshError.value = resp.error || '刷新失败'
       return
     }
     emit('update:state', await App.GetState())
+    localError.value = resp.error || ''
     refreshDialogVisible.value = false
     refreshPassword.value = ''
     refreshToken.value = ''
     refreshChallenge.value = null
   } catch (e: any) {
-    localError.value = e.message || '刷新失败'
+    refreshError.value = e.message || '刷新失败'
   } finally {
     refreshSubmitting.value = false
   }
@@ -540,6 +544,7 @@ const displayError = computed(() => props.error || localError.value)
             <h3 class="dialog-title">恢复在线同步</h3>
           </div>
           <div class="dialog-body">
+            <div v-if="refreshError" class="error-banner" role="alert">{{ refreshError }}</div>
             <div class="md-field">
               <input id="refresh-password" v-model="refreshPassword" class="md-input" type="password" placeholder=" " required autocomplete="current-password" />
               <label class="md-floating-label" for="refresh-password">主密码</label>
