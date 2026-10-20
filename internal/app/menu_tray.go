@@ -190,6 +190,7 @@ func BuildSystemTrayInto(app *application.App, appService *App, window *applicat
 	trayMenu := app.NewMenu()
 
 	refs.mTrayShow = trayMenu.Add("打开主界面")
+	trayMenu.AddSeparator()
 
 	refs.mTrayLock = trayMenu.Add("锁定密码库")
 	refs.mTrayUnlock = trayMenu.Add("解锁密码库")
@@ -206,6 +207,7 @@ func BuildSystemTrayInto(app *application.App, appService *App, window *applicat
 			}
 		})
 
+	trayMenu.AddSeparator()
 	refs.mTrayQuit = trayMenu.Add("退出")
 
 	// 初始状态：未登录，隐藏锁定/解锁
