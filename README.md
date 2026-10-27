@@ -32,7 +32,7 @@ Vaultwarden/Bitwarden 中管理。
 
 ## 技术栈
 
-- 后端：Go、Wails v3 alpha
+- 后端：Go、Wails v3.0.0
 - 前端：Vue 3、Vite、TypeScript
 - SSH Agent：`golang.org/x/crypto/ssh/agent`
 - Windows Named Pipe：`github.com/Microsoft/go-winio`
@@ -46,7 +46,7 @@ Vaultwarden/Bitwarden 中管理。
 - Wails v3 CLI：
 
 ```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 ```
 
 本机没有 Docker 时，直接跳过所有 Docker 相关任务。当前仓库的 `build:all`、非本机平台交叉编译、Linux/macOS 的部分打包任务可能会走
