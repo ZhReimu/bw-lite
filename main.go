@@ -2,6 +2,7 @@ package main
 
 import (
 	bw "bw-lite/internal/app"
+	"bw-lite/internal/localdata"
 	"embed"
 	"os"
 
@@ -49,6 +50,7 @@ func main() {
 		},
 		Windows: application.WindowsOptions{
 			DisableQuitOnLastWindowClosed: true,
+			WebviewUserDataPath:           localdata.DefaultDir(),
 		},
 		Linux: application.LinuxOptions{
 			DisableQuitOnLastWindowClosed: true,
