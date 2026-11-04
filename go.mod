@@ -1,21 +1,19 @@
 module bw-lite
 
-go 1.26.0
+go 1.27
 
 require (
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/syndtr/goleveldb v1.0.0
-	github.com/wailsapp/wails/v3 v3.0.0
+	github.com/vivaui/viva v0.2.3
 	golang.org/x/crypto v0.57.0
 	golang.org/x/sys v0.48.0
 )
 
 require (
-	github.com/adrg/xdg v0.5.3 // indirect
-	github.com/coder/websocket v1.8.14 // indirect
-	github.com/go-ole/go-ole v1.3.0 // indirect
-	github.com/godbus/dbus/v5 v5.2.2 // indirect
+	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/golang/snappy v0.0.0-20180518054509-2e65f85255db // indirect
-	github.com/mattn/go-colorable v0.1.15 // indirect
-	github.com/mattn/go-isatty v0.0.22 // indirect
+	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 )
+
+tool github.com/vivaui/viva/cmd/viva

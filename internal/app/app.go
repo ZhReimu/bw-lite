@@ -18,9 +18,9 @@ import (
 	"bw-lite/internal/vaultcache"
 )
 
-// App Wails v3 服务结构
+// App 密码库和 SSH Agent 服务。
 type App struct {
-	desktop
+	onEvent    func(string, ...any)
 	vault      *vault.Client
 	agent      *sshagent.BwAgent
 	cacheMgr   *vaultcache.Manager
@@ -56,19 +56,7 @@ func NewApp(version string) *App {
 	}
 }
 
-// SetApp 设置 Wails 应用引用
-
-// SetWindow 设置主窗口引用
-
-// SetMenu 设置菜单引用
-
-// SetLightweightMode 设置轻量模式
-
-// EnterLightweightMode 进入轻量模式，关闭主窗口以释放 WebView2 资源
-
-// ServiceStartup Wails v3 服务启动回调
-
-// ServiceShutdown Wails v3 服务关闭回调
+// ServiceShutdown 清理 SSH Agent 套接字。
 func (a *App) ServiceShutdown() error {
 	if a.socketPath != "" {
 		sshagent.CleanupSocket(a.socketPath)
@@ -77,7 +65,7 @@ func (a *App) ServiceShutdown() error {
 	return nil
 }
 
-// --- 前端绑定方法 ---
+// --- 界面调用方法 ---
 
 // LoginRequest 登录请求
 type LoginRequest struct {
@@ -341,9 +329,6 @@ func (a *App) LoadKeys() (state *State) {
 			logger.Error("LoadKeys panic: %v\nStack:\n%s", r, string(buf[:n]))
 			state = &State{LoggedIn: true, Locked: true, Version: a.version}
 		}
-		if a.vault != nil {
-			a.emitMenuUpdate(true)
-		}
 	}()
 
 	if a.vault == nil {
@@ -357,8 +342,7 @@ func (a *App) LoadKeys() (state *State) {
 	}
 
 	a.locked = false
-	a.emitTrayUpdate("lock-state", false)
-	a.emitTrayUpdate("logged-in", true)
+
 	return a.GetState()
 }
 
@@ -409,7 +393,7 @@ func (a *App) RefreshKeys(req LoginRequest) LoginResponse {
 	if err := a.completeLogin(); err != nil {
 		return LoginResponse{Success: true, Error: "刷新成功，但保存登录配置失败: " + err.Error()}
 	}
-	a.emitTrayUpdate("lock-state", false)
+
 	a.emitEvent("state-changed", a.GetState())
 	return LoginResponse{Success: true}
 }
@@ -464,7 +448,6 @@ func (a *App) LockVault() *State {
 			a.vault.ClearSensitiveData()
 		}
 
-		a.emitTrayUpdate("lock-state", true)
 	}
 	return a.GetState()
 }
@@ -507,7 +490,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 			return a.GetState()
 		}
 		a.locked = false
-		a.emitTrayUpdate("lock-state", false)
+
 		return a.GetState()
 	}
 
@@ -540,7 +523,6 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 	}
 
 	a.locked = false
-	a.emitTrayUpdate("lock-state", false)
 
 	// 尝试保存会话配置，失败不影响解锁
 	if err := a.completeLogin(); err != nil {
@@ -557,14 +539,13 @@ func (a *App) SetRemember(remember bool) (*State, error) {
 	if a.agent != nil {
 		a.agent.SetRememberAllow(remember)
 	}
-	// 同步更新菜单勾选状态
-	a.setRememberMenu(remember)
+
 	if err := a.persistCacheProfile(); err != nil {
 		a.remember = previous
 		if a.agent != nil {
 			a.agent.SetRememberAllow(previous)
 		}
-		a.setRememberMenu(previous)
+
 		return a.GetState(), err
 	}
 	return a.GetState(), nil
@@ -637,8 +618,7 @@ func (a *App) Logout() *State {
 	if err := a.cacheMgr.Clear(); err != nil {
 		logger.Warn("清除密码库缓存失败: %v", err)
 	}
-	a.emitTrayUpdate("logged-in", false)
-	a.emitMenuUpdate(false)
+
 	return a.GetState()
 }
 
@@ -656,16 +636,6 @@ func (a *App) GetVersion() string {
 func (a *App) GetPlatform() string {
 	return runtime.GOOS
 }
-
-// QuitApp 退出应用
-
-// ShowWindow 显示窗口
-
-// ActivateWindow 恢复并置前主窗口，用于响应重复启动请求。
-
-// EnsureWindow 确保主窗口存在，不存在时重新创建
-
-// HideWindow 隐藏窗口
 
 // RespondSignRequest 前端回应签名请求
 func (a *App) RespondSignRequest(approved bool) {
@@ -700,7 +670,7 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	}()
 
 	// 1. 将窗口弹出至前台
-	a.prepareSignWindow()
+	a.emitEvent("show-window")
 
 	// 2. 发送事件给前端显示确认对话框
 	reqJSON, _ := json.Marshal(map[string]string{
@@ -729,10 +699,6 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 
 // --- 内部方法 ---
 
-// emitTrayUpdate 通过事件通知前端和托盘更新状态
-
-// emitMenuUpdate 根据登录状态更新菜单项可见性
-
 func (a *App) applyCacheSettings(cache *vaultcache.Cache) {
 	if cache == nil {
 		return
@@ -741,7 +707,7 @@ func (a *App) applyCacheSettings(cache *vaultcache.Cache) {
 	if a.agent != nil {
 		a.agent.SetRememberAllow(a.remember)
 	}
-	a.setRememberMenu(a.remember)
+
 }
 
 func (a *App) persistCacheProfile() error {

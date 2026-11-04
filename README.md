@@ -3,7 +3,7 @@
 bw-lite 是一个轻量级 Vaultwarden SSH Agent 桌面应用。它只关注一件事：登录兼容 Vaultwarden API 和 Bitwarden 数据格式的密码库，读取其中的
 SSH Key 条目，并把这些密钥暴露给本机 OpenSSH 使用。
 
-项目使用 Wails v3 + Go + Vue 3 构建，后端负责登录、解密、SSH Agent 协议和系统托盘，前端负责登录、解锁、密钥列表和签名确认界面。
+项目使用 Go 和 [Viva v0.2.3](https://vivaui.dev/zh/api/) 构建原生桌面界面，负责登录、解密、SSH Agent 协议、系统托盘和签名确认。默认构建无需额外 build tag，也无需 Node.js 或 WebView。
 
 ## 当前能力
 
@@ -12,12 +12,11 @@ SSH Key 条目，并把这些密钥暴露给本机 OpenSSH 使用。
 - 支持二步验证验证码流程：TOTP、邮箱验证码、YubiKey OTP。
 - 同步 Vault 中 `type=5` 的 SSH Key 条目，并解密名称、公钥、私钥和指纹。
 - 实现标准 SSH Agent 协议，可被 `ssh`、`ssh-add`、`git` 等 OpenSSH 工具使用。
-- 每次签名默认弹出 GUI 确认；可启用“记住授权”，在锁定前自动允许已确认过的密钥。
+- 每次签名默认弹出 GUI 确认；可启用记住授权，在锁定前自动允许已确认过的密钥。
 - 支持 SSHSIG 识别，能在 Git SSH 签名场景展示签名类型和 namespace。
 - 支持锁定和解锁：锁定后清空内存中的私钥、access token、对称密钥和已记住授权。
-- 提供系统托盘菜单：打开主界面、锁定/解锁、轻量模式、退出。
-- 提供轻量模式：关闭 WebView 窗口释放前端资源，SSH Agent 继续在后台运行。
-- 单实例运行：Windows 使用命名 Mutex，Linux/macOS 使用 `flock` 锁文件。
+- 文件菜单提供密码库操作，帮助菜单提供关于；系统托盘提供打开主界面、锁定/解锁和退出。
+- 单实例运行，重复启动激活已有窗口。
 - 支持 PBKDF2-SHA256、Argon2id、AES-256-CBC、AES-256-CBC + HMAC-SHA-256。
 - 兼容新版 HKDF-Expand 和旧版 HMAC-SHA-256 的 Bitwarden 密钥扩展方式。
 
@@ -30,74 +29,24 @@ Vaultwarden/Bitwarden 中管理。
 - **不支持 Windows OpenSSH 之外的 SSH 客户端**：Windows 下默认监听 `\\.\pipe\openssh-ssh-agent`，使用 PuTTY/Pageant 等其他 SSH 客户端时需要额外的桥接工具。
 - **不支持 `ssh-add` 增删密钥**：所有密钥均从 Vaultwarden 同步，agent 端的 `Add` / `Remove` / `RemoveAll` 调用会直接返回错误。
 
-## 技术栈
+## 构建和开发
 
-- 后端：Go、Wails v3.0.0
-- 前端：Vue 3、Vite、TypeScript
-- SSH Agent：`golang.org/x/crypto/ssh/agent`
-- Windows Named Pipe：`github.com/Microsoft/go-winio`
-- 加密：PBKDF2、Argon2id、HKDF、AES-CBC、HMAC-SHA-256
-
-## 环境要求
-
-- Go：仓库当前声明 `go 1.26`
-- Node.js 和 npm：前端默认使用 npm 安装和构建
-- Task：用于执行 `Taskfile.yml`
-- Wails v3 CLI：
+需要 Go 1.26 和 Task，原生运行所需的平台依赖见 [Viva 文档](https://vivaui.dev/zh/api/)。优先在目标系统构建。
 
 ```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+task deps       # 整理 Go 依赖
+task build      # 构建当前平台
+task run        # 构建并运行
+task test       # 界面交互及后端测试，无需打开窗口
+task vet        # 静态检查
+task fmt        # 提交前格式化
+task icons      # 从 SVG 更新图标，需 Python、CairoSVG 和 Pillow
+task package    # Windows 默认 ZIP，macOS 为 app，Linux 为 tar.gz
 ```
 
-本机没有 Docker 时，直接跳过所有 Docker 相关任务。当前仓库的 `build:all`、非本机平台交叉编译、Linux/macOS 的部分打包任务可能会走
-Docker 或依赖对应平台工具，建议优先在目标平台本机构建。
+产物位于 `build/bin/bw-lite.exe`（Windows）或 `build/bin/bw-lite`（Linux/macOS）。Windows 构建使用 GUI 子系统，启动不弹出命令行窗口，并嵌入原有 ICO 图标、公司、产品、版权及 Git 版本。发布版本配置在 `viva.toml`，应随发版同步更新。
 
-## 开发命令
-
-```bash
-# 启动 Wails 开发模式，默认 Vite 端口为 9245
-task dev
-
-# 构建当前平台
-task build
-
-# 运行已构建产物
-task run
-
-# 下载并整理 Go 依赖
-task deps
-
-# 运行 Go 测试
-task test
-
-# 格式化和静态检查
-task fmt
-task vet
-task lint
-```
-
-前端依赖安装由构建任务自动处理，默认使用 npm。也可以通过变量切换：
-
-```bash
-PACKAGE_MANAGER=bun task build
-```
-
-## 构建产物
-
-当前平台构建输出到 `build/bin/`：
-
-- Windows：`build/bin/bw-lite.exe`
-- Linux/macOS：`build/bin/bw-lite`
-
-Windows 打包任务支持 NSIS 和 MSIX：
-
-```bash
-task package
-task windows:package FORMAT=msix
-```
-
-Linux 打包任务包含 AppImage、deb、rpm、Arch 包；macOS 打包任务生成 `.app` bundle。这些任务需要对应系统工具链，跨平台路径可能依赖
-Docker，本仓库环境中可按需跳过。
+Windows 安装包可使用 `task package FORMAT=nsis`，需要本机安装 NSIS。其他平台的原生运行及安装包尚未在本分支验证。
 
 ## 使用方式
 
@@ -124,13 +73,14 @@ Docker，本仓库环境中可按需跳过。
 
 ```text
 ./data/vault-cache.json
+./data/bw-lite.log
 ```
 
-`vault-cache.json` 统一保存登录服务器、邮箱、可选 2FA 记住令牌、“记住授权”设置，以及用于离线解锁的个人 SSH Key 密文、KDF 参数和主密钥加密的用户密钥。它不包含主密码、access token、refresh token、解密后的用户密钥或私钥明文。缓存格式不兼容旧版本，版本不匹配或内容损坏时应用会直接报告读取错误。
+`vault-cache.json` 统一保存登录服务器、邮箱、可选 2FA 记住令牌、记住授权设置，以及用于离线解锁的个人 SSH Key 密文、KDF 参数和主密钥加密的用户密钥。它不包含主密码、access token、refresh token、解密后的用户密钥或私钥明文。缓存格式不兼容旧版本，版本不匹配或内容损坏时应用会直接报告读取错误。
 
 使用默认构建产物时，实际数据目录为 `build/bin/data`。
 
-Windows 的 WebView2 浏览器数据也保存在此目录。旧版默认目录中的浏览器数据不会自动迁移。
+启动、错误和 Go 运行时崩溃日志追加写入 `data/bw-lite.log`，开启详细日志后仍写入该文件。目录按可执行文件的位置确定，不受启动工作目录影响。原生版不再创建浏览器数据。
 
 在线登录及手动刷新成功后会原子更新缓存。除二步验证 challenge 外，远端登录失败时会自动尝试使用同账号的最近一次缓存；缓存仍必须通过当前输入的主密码解锁，密码错误时不会进入主界面。离线状态会在主界面显示最近同步时间，服务器恢复后可点击刷新并重新输入主密码恢复在线同步。
 
@@ -155,7 +105,7 @@ Windows 默认配置文件中的源路径：
 %LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Extensions\nngceckbapebfimnlniiiahkandclblb\2026.7.0_0\manifest.json
 ```
 
-将第一个目录完整复制为 `leveldb`，并复制第二个文件到快照根目录。登录页填写同一账号的服务器、邮箱和登录主密码后点击“使用主密码从 Edge 缓存导入”。这里必须使用登录 Bitwarden/Vaultwarden 时的主密码，不能使用 Edge PIN、Windows Hello、验证码或系统密码。导入过程以只读模式打开快照，只导入个人 SSH Key；组织 SSH Key 会跳过。已有同账号缓存时，仅接受同步时间更新的 Edge 快照。
+将第一个目录完整复制为 `leveldb`，并复制第二个文件到快照根目录。登录页填写同一账号的服务器、邮箱和登录主密码后点击使用主密码从 Edge 缓存导入。这里必须使用登录 Bitwarden/Vaultwarden 时的主密码，不能使用 Edge PIN、Windows Hello、验证码或系统密码。导入过程以只读模式打开快照，只导入个人 SSH Key；组织 SSH Key 会跳过。已有同账号缓存时，仅接受同步时间更新的 Edge 快照。
 
 ## SSH Agent 配置
 
@@ -179,7 +129,7 @@ ssh-add -l
 ssh -T git@github.com
 ```
 
-主界面里的“Socket 路径”按钮会复制对应的 `export SSH_AUTH_SOCK=...` 命令。
+主界面里的Socket 路径按钮会复制对应的 `export SSH_AUTH_SOCK=...` 命令。
 
 Windows 默认监听 OpenSSH 常用 Named Pipe，通常不需要额外设置：
 
@@ -198,14 +148,14 @@ Agent。
 - 输入服务器地址、邮箱、主密码。
 - 如果服务端要求二步验证，会进入验证码输入流程。
 - 邮箱验证码会调用 `/api/two-factor/send-email-login` 发送验证码。
-- “记住此设备”会保存服务端返回的 2FA 记住令牌。
+- 记住此设备会保存服务端返回的 2FA 记住令牌。
 - 已保存登录配置时，登出按钮会清除本地保存的登录配置。
 
 主界面：
 
 - 查看运行状态、加载的 SSH Key 数量和 socket 路径。
 - 查看 SSH Key 列表。
-- SSH Key 在界面和 Agent 中统一按“收藏优先、名称、指纹”稳定排序。
+- SSH Key 在界面和 Agent 中统一按收藏优先、名称、指纹稳定排序。
 - 点击或右键密钥可以复制公钥、指纹或私钥。
 - 锁定状态下输入主密码重新登录并加载密钥。
 
@@ -213,15 +163,18 @@ Agent。
 
 - 每次 SSH 签名会弹出确认对话框。
 - 对话框显示密钥名称、指纹、签名类型；Git SSH 签名会尽量显示 namespace。
-- 开启“记住授权”后，同一会话内已允许过的密钥会自动通过。
+- 开启记住授权后，同一会话内已允许过的密钥会自动通过。
 - 锁定密码库会清空所有已记住授权。
 
 菜单和托盘：
 
-- 文件菜单：锁定密码库、记住授权、刷新密钥列表、登出、退出。
-- 系统托盘：打开主界面、锁定/解锁密码库、轻量模式、退出。
-- 关闭主窗口不会退出应用，只会隐藏到托盘。
-- 轻量模式会关闭主窗口释放 WebView 资源，重新打开主界面时再创建窗口。
+- 文件菜单：锁定/解锁密码库、记住授权、刷新密钥列表、登出、退出。
+- 帮助菜单：关于，显示当前应用版本。
+- 系统托盘保留 `bw-lite SSH Agent` 悬停提示，仅提供打开主界面、锁定/解锁和退出。
+- 未登录时不显示锁定/解锁；登录后根据状态仅显示其中一项。
+- 关闭主窗口隐藏到托盘，SSH Agent 继续运行；托盘不可用时关闭窗口退出。
+- 原生版已移除用于释放 WebView 的轻量模式。
+- 支持 Ctrl/Cmd+L 锁定、Ctrl/Cmd+R 刷新、Ctrl/Cmd+Q 退出。
 
 ## Git SSH 签名示例
 
@@ -238,27 +191,15 @@ Windows 通常可以省略 `SSH_AUTH_SOCK` 设置，但仍需要确认 Git/OpenS
 
 ## 项目结构
 
-```text
-bw-lite/
-├── main.go                         # Wails 应用入口、命令行参数、单实例锁
-├── internal/
-│   ├── app/                        # Wails 后端服务、菜单、托盘、窗口生命周期
-│   ├── crypto/                     # Bitwarden EncString 解密和密钥派生
-│   ├── logger/                     # 日志等级
-│   ├── sshagent/                   # SSH Agent 协议、socket/named pipe、签名确认
-│   ├── vault/                      # Vaultwarden API 客户端
-│   └── vaultcache/                 # 账号设置与加密密码库缓存
-├── frontend/
-│   ├── src/                        # Vue 登录页、主界面和全局样式
-│   ├── bindings/                   # Wails 生成的前端绑定
-│   └── package.json                # 前端依赖和脚本
-├── build/                          # Wails 构建资源、图标、平台打包任务
-│   └── bin/                        # 构建输出目录
-├── scripts/                        # 辅助脚本（图标生成等）
-├── Taskfile.yml                    # 顶层任务入口
-├── wails.json                      # Wails 项目信息
-└── go.mod                          # Go 模块定义
-```
+- `main.go`：入口和日志初始化。
+- `internal/app/`：原生窗口、菜单、托盘、界面与密码库业务。
+- `internal/crypto/`、`internal/vault/`：密钥派生、解密和 API 客户端。
+- `internal/vaultcache/`、`internal/localdata/`、`internal/edgecache/`：加密缓存、数据目录、Edge 导入。
+- `internal/sshagent/`：SSH Agent 协议、套接字和签名确认。
+- `internal/logger/`：文件日志与日志等级。
+- `build/`：图标、Windows 元数据及构建产物。
+- `scripts/windows-resources/`：Windows 资源嵌入与 GUI 子系统校验。
+- `Taskfile.yml`、`viva.toml`：构建任务和打包配置。
 
 ## 安全边界
 

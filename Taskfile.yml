@@ -1,98 +1,65 @@
 version: '3'
 
 vars:
-  APP_NAME: "bw-lite"
-  BIN_DIR: "build/bin"
+  APP_NAME: bw-lite
+  BIN_DIR: build/bin
   VERSION:
-    sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
-  SEMVER_TAG:
-    sh: git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" --match "[0-9]*.[0-9]*.[0-9]*" 2>/dev/null || true
-  WINDOWS_FIXED_VERSION: '{{if .SEMVER_TAG}}{{printf "%s.0" (regexFind "[0-9]+\\.[0-9]+\\.[0-9]+" .SEMVER_TAG)}}{{else}}0.0.0.0{{end}}'
-  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
-  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
-
-includes:
-  common: ./build/Taskfile.yml
-  windows: ./build/windows/Taskfile.yml
-  darwin: ./build/darwin/Taskfile.yml
-  linux: ./build/linux/Taskfile.yml
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
 
 tasks:
   build:
-    summary: 构建当前平台
+    desc: 构建当前平台的原生桌面应用
     cmds:
-      - task: "{{OS}}:build"
-
-  build:all:
-    summary: 构建所有平台
-    deps:
-      - task: common:build:frontend
-        vars:
-          BUILD_FLAGS: "-trimpath -ldflags=\"-s -w -X main.Version={{.VERSION}}\""
-    cmds:
-      - task: windows:build
-        vars:
-          ARCH: amd64
-      - task: darwin:build
-        vars:
-          ARCH: amd64
-      - task: linux:build
-        vars:
-          ARCH: amd64
-
-  package:
-    summary: 打包生产构建
-    cmds:
-      - task: "{{OS}}:package"
+      - go build -trimpath -ldflags="-s -w {{if eq OS "windows"}}-H=windowsgui{{end}} -X main.Version={{.VERSION}}" -o {{.BIN_DIR}}/{{if eq OS "windows"}}.unpatched-{{end}}{{.APP_NAME}}{{exeExt}} .
+      - cmd: go run ./scripts/windows-resources -binary {{.BIN_DIR}}/.unpatched-{{.APP_NAME}}.exe -output {{.BIN_DIR}}/{{.APP_NAME}}.exe -version "{{.VERSION}}"
+        platforms: [windows]
 
   run:
-    summary: 运行应用
+    desc: 构建并运行应用
     cmds:
-      - task: "{{OS}}:run"
+      - task: build
+      - ./{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}
 
   dev:
-    summary: 启动开发模式（热重载）
+    desc: 构建并运行应用
     cmds:
-      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+      - task: run
+
+  package:
+    desc: 打包当前平台（Windows 默认 ZIP，可指定 FORMAT=nsis）
+    cmds:
+      - task: build
+      - go tool viva package --target {{OS}} --format {{.FORMAT}} --program {{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}} -o {{.BIN_DIR}}
+    vars:
+      FORMAT: '{{if eq OS "windows"}}zip{{else if eq OS "darwin"}}app{{else}}tar.gz{{end}}'
 
   deps:
-    summary: 下载并整理 Go 模块依赖
+    desc: 下载并整理 Go 模块依赖
     cmds:
       - go mod download
       - go mod tidy
 
   test:
-    desc: 运行测试
+    desc: 运行界面及后端测试，不打开窗口
     cmds:
-      - go test -v ./...
+      - go test ./...
 
   fmt:
-    desc: 格式化代码
+    desc: 格式化 Go 代码
     cmds:
       - go fmt ./...
 
   vet:
-    desc: 静态分析
+    desc: 静态检查
     cmds:
       - go vet ./...
 
-  modernize:
-    desc: 清理现代化写法
-    cmds:
-      - go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest -fix ./...
-
   lint:
-    desc: 运行所有代码检查
+    desc: 运行静态检查
     cmds:
-      - task: fmt
       - task: vet
-      - task: modernize
 
-  clean:
-    desc: 清理构建产物
+  icons:
+    desc: 从 SVG 更新应用图标（需要 Python、CairoSVG 和 Pillow）
     cmds:
-      - go clean
-      - cmd: rm -rf {{.BIN_DIR}}
-        platforms: [linux, darwin]
-      - cmd: cmd /c "if exist {{.BIN_DIR}} rd /s /q {{.BIN_DIR}}"
-        platforms: [windows]
+      - python scripts/generate_icon.py

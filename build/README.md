@@ -1,35 +1,14 @@
-# Build Directory
+# 构建资源
 
-The build directory is used to house all the build files and assets for your application. 
+使用根目录 `Taskfile.yml` 构建，打包配置在 `viva.toml`。
 
-The structure is:
+- `appicon.svg`：图标源文件，运行 `task icons` 生成平台图标。
+- `appicon.png`：打包图标。
+- `windows/icon.ico`：Windows 可执行文件图标，保留全部尺寸。
+- `windows/info.json`：公司、产品、描述、版权、原始文件名等元数据。版本由构建时的 Git 版本覆盖。
+- `darwin/icons.icns`：macOS 图标资源。
+- `bin/`：构建产物及运行后的 `data/`，不提交仓库。
 
-* bin - Output directory
-* darwin - macOS specific files
-* windows - Windows specific files
+`task build` 构建原生程序；Windows 额外运行 `scripts/windows-resources` 嵌入资源，校验 GUI 子系统和资源节。`task package` 打包已有构建产物。
 
-## Mac
-
-The `darwin` directory holds files specific to Mac builds.
-These may be customised and used as part of the build. To return these files to the default state, simply delete them
-and
-build with `wails build`.
-
-The directory contains the following files:
-
-- `Info.plist` - the main plist file used for Mac builds. It is used when building using `wails build`.
-- `Info.dev.plist` - same as the main plist file but used when building using `wails dev`.
-
-## Windows
-
-The `windows` directory contains the manifest and rc files used when building with `wails build`.
-These may be customised for your application. To return these files to the default state, simply delete them and
-build with `wails build`.
-
-- `icon.ico` - The icon used for the application. This is used when building using `wails build`. If you wish to
-  use a different icon, simply replace this file with your own. If it is missing, a new `icon.ico` file
-  will be created using the `appicon.png` file in the build directory.
-- `installer/*` - The files used to create the Windows installer. These are used when building using `wails build`.
-- `info.json` - Application details used for Windows builds. The data here will be used by the Windows installer,
-  as well as the application itself (right click the exe -> properties -> details)
-- `wails.exe.manifest` - The main application manifest file.
+运行数据与日志位于可执行文件同级 `data/`：`vault-cache.json`、`edge-bitwarden-cache/`、`bw-lite.log`。

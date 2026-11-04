@@ -1,0 +1,23 @@
+[app]
+name = "bw-lite"
+id = "com.bw-lite.app"
+version = "1.0.5"
+executable = "bw-lite"
+package = "."
+icon = "build/appicon.png"
+
+[build]
+out = "build/bin"
+
+[windows]
+publisher = "bw-lite"
+scope = "user"
+
+[mac]
+min_system = "12.0"
+category = "public.app-category.developer-tools"
+copyright = "(c) 2025-2026, bw-lite"
+
+[linux]
+category = "Utility"
+comment = "轻量级 Bitwarden SSH Agent"

@@ -50,7 +50,7 @@ type BwAgent struct {
 	locked        bool
 	rememberAllow bool            // 记住授权状态：允许过一次后自动允许
 	autoApproved  map[string]bool // 已自动允许的密钥指纹
-	confirmFunc   SignConfirmFunc // 签名确认回调（Wails 模式下使用）
+	confirmFunc   SignConfirmFunc // 签名确认回调（GUI 模式下使用）
 }
 
 // NewBwAgent 创建 Bitwarden SSH Agent
@@ -88,7 +88,7 @@ func (a *BwAgent) SetConfirmFunc(fn SignConfirmFunc) {
 	a.confirmFunc = fn
 }
 
-// defaultConfirmFunc 默认确认（GUI 模式下不会使用此函数，由 Wails 窗口回调替代）
+// defaultConfirmFunc 默认确认（GUI 模式下不会使用此函数，由原生窗口回调替代）
 func defaultConfirmFunc(req SignRequest) bool {
 	logger.Warn("签名确认回调未设置，默认拒绝: %s", req.KeyName)
 	return false
