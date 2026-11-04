@@ -1,3 +1,5 @@
+//go:build !viva
+
 package main
 
 import (

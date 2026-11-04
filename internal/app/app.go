@@ -16,32 +16,24 @@ import (
 	"bw-lite/internal/sshagent"
 	"bw-lite/internal/vault"
 	"bw-lite/internal/vaultcache"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // App Wails v3 服务结构
 type App struct {
-	app        *application.App
-	window     *application.WebviewWindow
+	desktop
 	vault      *vault.Client
 	agent      *sshagent.BwAgent
 	cacheMgr   *vaultcache.Manager
 	edgeReader *edgecache.Reader
-	menu       *MenuRefs
 
-	socketPath              string
-	locked                  bool
-	remember                bool
-	verbose                 bool
-	version                 string
-	offline                 bool
-	cacheSource             string
-	lastSyncedAt            time.Time
-	lightweightMode         bool
-	forceClose              bool // 标记真正退出（而非隐藏到托盘）
-	lightweightCloseMu      sync.Mutex
-	lightweightCloseWindows map[*application.WebviewWindow]struct{}
+	socketPath   string
+	locked       bool
+	remember     bool
+	verbose      bool
+	version      string
+	offline      bool
+	cacheSource  string
+	lastSyncedAt time.Time
 
 	// 签名确认相关
 	signMu      sync.Mutex
@@ -65,65 +57,16 @@ func NewApp(version string) *App {
 }
 
 // SetApp 设置 Wails 应用引用
-func (a *App) SetApp(app *application.App) {
-	a.app = app
-}
 
 // SetWindow 设置主窗口引用
-func (a *App) SetWindow(window *application.WebviewWindow) {
-	a.window = window
-}
 
 // SetMenu 设置菜单引用
-func (a *App) SetMenu(refs *MenuRefs) {
-	a.menu = refs
-}
 
 // SetLightweightMode 设置轻量模式
-func (a *App) SetLightweightMode(enabled bool) {
-	a.lightweightMode = enabled
-	if a.menu != nil {
-		a.menu.setLightweight(enabled)
-	}
-}
 
 // EnterLightweightMode 进入轻量模式，关闭主窗口以释放 WebView2 资源
-func (a *App) EnterLightweightMode() {
-	a.SetLightweightMode(true)
-	if a.window == nil {
-		return
-	}
-
-	window := a.window
-	a.lightweightCloseMu.Lock()
-	if a.lightweightCloseWindows == nil {
-		a.lightweightCloseWindows = make(map[*application.WebviewWindow]struct{})
-	}
-	a.lightweightCloseWindows[window] = struct{}{}
-	a.lightweightCloseMu.Unlock()
-
-	window.Close()
-	if a.window == window {
-		a.window = nil
-	}
-}
-
-func (a *App) consumeLightweightCloseWindow(window *application.WebviewWindow) bool {
-	a.lightweightCloseMu.Lock()
-	defer a.lightweightCloseMu.Unlock()
-
-	if _, ok := a.lightweightCloseWindows[window]; !ok {
-		return false
-	}
-	delete(a.lightweightCloseWindows, window)
-	return true
-}
 
 // ServiceStartup Wails v3 服务启动回调
-func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
-	logger.Info("bw-lite 服务启动")
-	return nil
-}
 
 // ServiceShutdown Wails v3 服务关闭回调
 func (a *App) ServiceShutdown() error {
@@ -467,9 +410,7 @@ func (a *App) RefreshKeys(req LoginRequest) LoginResponse {
 		return LoginResponse{Success: true, Error: "刷新成功，但保存登录配置失败: " + err.Error()}
 	}
 	a.emitTrayUpdate("lock-state", false)
-	if a.app != nil {
-		a.app.Event.Emit("state-changed", a.GetState())
-	}
+	a.emitEvent("state-changed", a.GetState())
 	return LoginResponse{Success: true}
 }
 
@@ -540,9 +481,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
 			logger.Error("UnlockVault panic: %v\nStack:\n%s", r, string(buf[:n]))
-			if a.app != nil {
-				a.app.Event.Emit("unlock-error", fmt.Sprintf("解锁异常: %v", r))
-			}
+			a.emitEvent("unlock-error", fmt.Sprintf("解锁异常: %v", r))
 			state = a.GetState()
 		}
 	}()
@@ -557,9 +496,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 
 	if email == "" || serverURL == "" {
 		logger.Error("解锁失败：缺少邮箱或服务器地址")
-		if a.app != nil {
-			a.app.Event.Emit("unlock-error", "解锁失败：会话信息不完整，请重新登录")
-		}
+		a.emitEvent("unlock-error", "解锁失败：会话信息不完整，请重新登录")
 		return a.GetState()
 	}
 
@@ -590,9 +527,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 	err := client.Login(email, req.Password)
 	if err != nil {
 		// 登录失败，通知前端（只显示友好的错误消息）
-		if a.app != nil {
-			a.app.Event.Emit("unlock-error", extractErrorMessage(err))
-		}
+		a.emitEvent("unlock-error", extractErrorMessage(err))
 		return a.GetState()
 	}
 
@@ -600,9 +535,7 @@ func (a *App) UnlockVault(req UnlockVaultRequest) (state *State) {
 	a.vault = client
 
 	if err := a.loadKeys(); err != nil {
-		if a.app != nil {
-			a.app.Event.Emit("unlock-error", fmt.Sprintf("加载密钥失败: %v", err))
-		}
+		a.emitEvent("unlock-error", fmt.Sprintf("加载密钥失败: %v", err))
 		return a.GetState()
 	}
 
@@ -625,17 +558,13 @@ func (a *App) SetRemember(remember bool) (*State, error) {
 		a.agent.SetRememberAllow(remember)
 	}
 	// 同步更新菜单勾选状态
-	if a.menu != nil {
-		a.menu.setRemember(remember)
-	}
+	a.setRememberMenu(remember)
 	if err := a.persistCacheProfile(); err != nil {
 		a.remember = previous
 		if a.agent != nil {
 			a.agent.SetRememberAllow(previous)
 		}
-		if a.menu != nil {
-			a.menu.setRemember(previous)
-		}
+		a.setRememberMenu(previous)
 		return a.GetState(), err
 	}
 	return a.GetState(), nil
@@ -729,56 +658,14 @@ func (a *App) GetPlatform() string {
 }
 
 // QuitApp 退出应用
-func (a *App) QuitApp() {
-	if a.socketPath != "" {
-		sshagent.CleanupSocket(a.socketPath)
-	}
-
-	// 设置 forceClose 标志，使 WindowClosing hook 不再拦截关闭
-	a.forceClose = true
-
-	if a.app != nil {
-		a.app.Quit()
-	}
-}
 
 // ShowWindow 显示窗口
-func (a *App) ShowWindow() {
-	window := a.EnsureWindow()
-	if window != nil {
-		window.Show()
-	}
-}
 
 // ActivateWindow 恢复并置前主窗口，用于响应重复启动请求。
-func (a *App) ActivateWindow() {
-	a.SetLightweightMode(false)
-	window := a.EnsureWindow()
-	if window == nil {
-		return
-	}
-	window.Show()
-	window.UnMinimise()
-	window.Focus()
-}
 
 // EnsureWindow 确保主窗口存在，不存在时重新创建
-func (a *App) EnsureWindow() *application.WebviewWindow {
-	if a.window != nil {
-		return a.window
-	}
-	if a.app == nil {
-		return nil
-	}
-	return createWindow(a.app, a)
-}
 
 // HideWindow 隐藏窗口
-func (a *App) HideWindow() {
-	if a.window != nil {
-		a.window.Hide()
-	}
-}
 
 // RespondSignRequest 前端回应签名请求
 func (a *App) RespondSignRequest(approved bool) {
@@ -813,12 +700,7 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	}()
 
 	// 1. 将窗口弹出至前台
-	recreated := a.window == nil
-	a.SetLightweightMode(false)
-	a.ShowWindow()
-	if recreated {
-		time.Sleep(300 * time.Millisecond)
-	}
+	a.prepareSignWindow()
 
 	// 2. 发送事件给前端显示确认对话框
 	reqJSON, _ := json.Marshal(map[string]string{
@@ -827,7 +709,7 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 		"sigType":     req.SigType,
 		"namespace":   req.Namespace,
 	})
-	a.app.Event.Emit("sign-request", string(reqJSON))
+	a.emitEvent("sign-request", string(reqJSON))
 
 	// 3. 等待用户回应（带超时保护，防止 channel 永久阻塞）
 	var result bool
@@ -840,7 +722,7 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 	}
 
 	// 4. 通知前端关闭对话框
-	a.app.Event.Emit("sign-request-done")
+	a.emitEvent("sign-request-done")
 
 	return result
 }
@@ -848,27 +730,8 @@ func (a *App) confirmSign(req sshagent.SignRequest) bool {
 // --- 内部方法 ---
 
 // emitTrayUpdate 通过事件通知前端和托盘更新状态
-func (a *App) emitTrayUpdate(event string, data ...interface{}) {
-	// 托盘状态更新通过自定义事件通知
-	if a.app != nil {
-		a.app.Event.Emit("tray-"+event, data...)
-	}
-}
 
 // emitMenuUpdate 根据登录状态更新菜单项可见性
-func (a *App) emitMenuUpdate(loggedIn bool) {
-	if a.menu != nil {
-		a.menu.setLoggedIn(loggedIn)
-		if a.window != nil {
-			if loggedIn {
-				a.window.SetMenu(a.menu.appMenu)
-				a.window.ShowMenuBar()
-			} else {
-				a.window.HideMenuBar()
-			}
-		}
-	}
-}
 
 func (a *App) applyCacheSettings(cache *vaultcache.Cache) {
 	if cache == nil {
@@ -878,9 +741,7 @@ func (a *App) applyCacheSettings(cache *vaultcache.Cache) {
 	if a.agent != nil {
 		a.agent.SetRememberAllow(a.remember)
 	}
-	if a.menu != nil {
-		a.menu.setRemember(a.remember)
-	}
+	a.setRememberMenu(a.remember)
 }
 
 func (a *App) persistCacheProfile() error {
@@ -1052,9 +913,7 @@ func (a *App) newConfiguredAgent() *sshagent.BwAgent {
 }
 
 func (a *App) emitUnlockError(message string) {
-	if a.app != nil {
-		a.app.Event.Emit("unlock-error", message)
-	}
+	a.emitEvent("unlock-error", message)
 }
 
 func (a *App) cacheMatchesCurrentAccount(cache *vaultcache.Cache) bool {
