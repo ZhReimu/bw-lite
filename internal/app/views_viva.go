@@ -44,22 +44,6 @@ func (m *vivaUI) paint(f ui.C) {
 						}
 					})
 				})
-				if !m.state.Locked {
-					ui.Row(f).Gap(8).Items(ui.Center).Children(func() {
-						if vivaButton(f, vivaID("lock"), "锁定").Ghost().Small().Disabled(m.busy).Clicked() {
-							m.lock()
-						}
-						remember := m.state.Remember
-						if ui.Checkbox(f, &m.state.Remember, "记住授权").Small().Disabled(m.busy).Clicked() {
-							m.state.Remember = remember
-							m.setRemember()
-						}
-						ui.Slot(f).Grow(1)
-						if vivaButton(f, vivaID("logout"), "登出").Ghost().Small().Disabled(m.busy).Clicked() {
-							m.logoutConfirm = true
-						}
-					})
-				}
 			})
 		}
 	})
@@ -100,16 +84,11 @@ func (m *vivaUI) menuBar(f ui.C) {
 		shortcut = "⌘"
 	}
 	bar.Trigger(vivaID("file-menu"), "文件")
-	if m.state.LoggedIn {
-		vaultLabel, vaultKey := "锁定密码库", "L"
-		if m.state.Locked {
-			vaultLabel, vaultKey = "解锁密码库", ""
-		}
+	if m.state.LoggedIn && !m.state.Locked {
 		for _, item := range []struct{ id, label, key string }{
-			{"menu-vault", vaultLabel, vaultKey},
+			{"menu-vault", "锁定密码库", "L"},
 			{"menu-remember", "记住授权", ""},
 			{"menu-refresh", "刷新密钥列表", "R"},
-			{"menu-logout", "登出", ""},
 		} {
 			bar.Item(vivaID(item.id), item.label).Inset()
 			if item.key != "" {
@@ -122,10 +101,19 @@ func (m *vivaUI) menuBar(f ui.C) {
 				bar.Disabled()
 			}
 		}
+	}
+	if m.state.LoggedIn {
+		bar.Item(vivaID("menu-logout"), "登出")
+		if !m.state.Locked {
+			bar.Inset()
+		}
+		if m.busy {
+			bar.Disabled()
+		}
 		bar.Separator()
 	}
 	bar.Item(vivaID("menu-quit"), "退出").Shortcut(shortcut + "Q")
-	if m.state.LoggedIn {
+	if m.state.LoggedIn && !m.state.Locked {
 		bar.Inset()
 	}
 	bar.Trigger(vivaID("help-menu"), "帮助").Item(vivaID("menu-about"), "关于 bw-lite")
@@ -149,19 +137,13 @@ func (m *vivaUI) menuBar(f ui.C) {
 	}
 	switch selected {
 	case vivaID("menu-vault"):
-		if m.state.Locked {
-			m.window.Show()
-		} else {
-			m.lock()
-		}
+		m.lock()
 	case vivaID("menu-remember"):
 		m.setRemember()
 	case vivaID("menu-refresh"):
 		m.requestRefresh()
-		m.window.Show()
 	case vivaID("menu-logout"):
 		m.logoutConfirm = true
-		m.window.Show()
 	}
 }
 
@@ -188,8 +170,10 @@ func (m *vivaUI) statusView(f ui.C) {
 	ui.Row(f).FillWidth().Pad(14).Gap(10).Radius(12).Background(theme.Muted).Items(ui.Center).Children(func() {
 		ui.Icon(f, lockIcon).Size(20, 20).Color(color)
 		ui.Text(f, status).Small().Color(color).Grow(1)
-		if iconButton(f, vivaID("refresh"), refreshIcon, "刷新远端密钥").Disabled(m.busy).Clicked() {
-			m.requestRefresh()
+		if !m.state.Locked {
+			if iconButton(f, vivaID("refresh"), refreshIcon, "刷新远端密钥").Disabled(m.busy).Clicked() {
+				m.requestRefresh()
+			}
 		}
 		ui.Text(f, fmt.Sprintf("%d 个密钥", m.state.KeyCount)).Small().Muted()
 	})
@@ -249,12 +233,6 @@ func (m *vivaUI) authView(f ui.C) {
 			m.logoutConfirm = true
 		}
 	}
-	if m.refresh || m.challenge != nil {
-		if vivaButton(f, vivaID("cancel-auth"), "取消").Ghost().Disabled(m.busy).Clicked() {
-			m.resetAuth()
-			m.message = ""
-		}
-	}
 }
 
 func (m *vivaUI) lockedView(f ui.C) {
@@ -268,9 +246,6 @@ func (m *vivaUI) lockedView(f ui.C) {
 				m.unlock()
 			}
 		})
-		if vivaButton(f, vivaID("logout"), "登出").Outline().Radius(20).Disabled(m.busy).Clicked() {
-			m.logoutConfirm = true
-		}
 	})
 }
 
@@ -329,10 +304,11 @@ func (m *vivaUI) keysView(f ui.C) {
 }
 
 func (m *vivaUI) refreshDialog(f ui.C) {
-	dialog := ui.Dialog(f, ui.DialogSpec{Title: "恢复在线同步", Width: 360, Scope: vivaID("refresh-dialog"), DismissID: vivaID("dismiss-refresh"), NoClose: true})
+	dialog := ui.Dialog(f, ui.DialogSpec{Title: "恢复在线同步", Width: 360, Scope: vivaID("refresh-dialog"), DismissID: vivaID("dismiss-refresh"), NoClose: m.busy})
 	dialog.Body(func() { ui.Column(f).Gap(16).Children(func() { m.authView(f) }) })
 	if dialog.Dismissed() && !m.busy {
 		m.resetAuth()
+		m.message = ""
 	}
 }
 

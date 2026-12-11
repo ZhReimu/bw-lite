@@ -171,6 +171,25 @@ func TestVivaLoginTabOrder(t *testing.T) {
 	}
 }
 
+func TestVivaTwoFactorEscape(t *testing.T) {
+	m := newVivaUI(NewApp("test"))
+	m.challenge = &LoginResponse{TwoFactorProviders: []TwoFactorProvider{
+		{Name: "身份验证器", SupportsCode: true},
+	}}
+	m.token.SetText("123456")
+	driver := vivaDriver(t, m)
+	if vivaHasText(driver, "取消") {
+		t.Fatal("二步验证页仍然显示底部取消按钮")
+	}
+	vivaClick(t, driver, vivaID("token"))
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if m.challenge != nil || m.token.Text() != "" || !vivaHasText(driver, "服务器地址") {
+		t.Fatal("按 Esc 后未清除验证码并返回登录表单")
+	}
+}
+
 func TestVivaPasswordVisibility(t *testing.T) {
 	m := newVivaUI(NewApp("test"))
 	driver := vivaDriver(t, m)
@@ -282,6 +301,40 @@ func TestVivaMenuBar(t *testing.T) {
 	}
 }
 
+func TestVivaLockedActions(t *testing.T) {
+	m := newVivaUI(NewApp("test"))
+	m.state.LoggedIn, m.state.Locked = true, true
+	driver := vivaDriver(t, m)
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == vivaID("refresh") || hit.ID == vivaID("logout") {
+			t.Fatalf("锁定页显示了额外操作 %s", hit.Label)
+		}
+	}
+	if !vivaHasText(driver, "解锁密码库") {
+		t.Fatal("锁定页缺少解锁按钮")
+	}
+	if err := driver.Chord(gfx.ModifierControl, "r"); err != nil {
+		t.Fatal(err)
+	}
+	if m.refresh || m.busy {
+		t.Fatal("锁定时触发了刷新")
+	}
+	vivaClick(t, driver, vivaID("file-menu"))
+	var labels []string
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleMenuItem && hit.ID != vivaID("file-menu") && hit.ID != vivaID("help-menu") {
+			labels = append(labels, hit.Label)
+		}
+	}
+	if !slices.Equal(labels, []string{"登出", "退出"}) {
+		t.Fatalf("锁定时文件菜单项不正确: %v", labels)
+	}
+	vivaClick(t, driver, vivaID("menu-logout"))
+	if !vivaHasText(driver, "登出密码库？") {
+		t.Fatal("锁定时无法从文件菜单打开登出确认")
+	}
+}
+
 func TestVivaCachedVault(t *testing.T) {
 	service := NewApp("test")
 	service.cacheMgr = vaultcache.NewManagerAt(filepath.Join(t.TempDir(), "cache"))
@@ -305,6 +358,11 @@ func TestVivaCachedVault(t *testing.T) {
 	driver := vivaDriver(t, m)
 	if !vivaHasText(driver, "Socket 路径") || !vivaHasText(driver, "1 个密钥") {
 		t.Fatal("未显示缓存密钥")
+	}
+	for _, label := range []string{"锁定", "记住授权", "登出"} {
+		if vivaHasText(driver, label) {
+			t.Fatalf("密钥页底部仍然展示 %s", label)
+		}
 	}
 	key := m.state.Keys[0]
 	vivaClick(t, driver, vivaKeyMenus.At(0))
@@ -342,7 +400,8 @@ func TestVivaCachedVault(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	vivaClick(t, driver, vivaID("lock"))
+	vivaClick(t, driver, vivaID("file-menu"))
+	vivaClick(t, driver, vivaID("menu-vault"))
 	vivaWait(t, m, driver)
 	if !m.state.Locked || !vivaHasText(driver, "密码库已锁定") {
 		t.Fatal("锁定界面未更新")

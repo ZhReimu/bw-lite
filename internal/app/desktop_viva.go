@@ -155,6 +155,14 @@ func (m *vivaUI) config() native.Config {
 	})
 	return ui.Configure(page, native.Config{
 		Tree: &vivaTree, Title: "bw-lite", Icon: m.icon, Width: 420, Height: 700, MinWidth: 420, MinHeight: 600,
+		OnKey: func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Key == gfx.KeyEscape && !event.Release && !m.state.LoggedIn && m.challenge != nil && !m.busy {
+				m.resetAuth()
+				m.message = ""
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
+		},
 		OnShortcut: func(event gfx.KeyEvent) gfx.EventResult {
 			if event.Modifiers&(gfx.ModifierControl|gfx.ModifierMeta) == 0 {
 				return gfx.EventResult{}
@@ -167,9 +175,7 @@ func (m *vivaUI) config() native.Config {
 					m.lock()
 				}
 			case "r":
-				if m.state.LoggedIn && !m.busy {
-					m.requestRefresh()
-				}
+				m.requestRefresh()
 			default:
 				return gfx.EventResult{}
 			}
@@ -363,10 +369,10 @@ func (m *vivaUI) setRemember() {
 }
 
 func (m *vivaUI) requestRefresh() {
-	if m.busy {
+	if m.busy || !m.state.LoggedIn || m.state.Locked {
 		return
 	}
-	if m.state.Offline || m.state.Locked {
+	if m.state.Offline {
 		m.resetAuth()
 		m.refresh = true
 		return
