@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,30 @@ func TestNativeInputGeometry(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVivaInputBackground(t *testing.T) {
+	driver := vivaDriver(t, newVivaUI(NewApp("test")))
+	frame := driver.Snapshot()
+	for _, hit := range frame.Hits {
+		if hit.ID != vivaID("server") {
+			continue
+		}
+		x := hit.Bounds.X + hit.Bounds.Width/2
+		y := hit.Bounds.Y + hit.Bounds.Height/2
+		for _, shape := range slices.Backward(frame.Primitives) {
+			r := shape.Bounds
+			insideX := r.X < x && x < r.X+r.Width
+			insideY := r.Y < y && y < r.Y+r.Height
+			if shape.Kind == native.RectanglePrimitive && insideX && insideY {
+				if shape.Color != desktopTheme().Input {
+					t.Fatalf("输入框底色与输入区域主题色不一致: %+v", shape.Color)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("未找到输入框底色")
 }
 
 func TestVivaPasswordVisibility(t *testing.T) {

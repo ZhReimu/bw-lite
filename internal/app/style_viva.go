@@ -62,7 +62,9 @@ func (m *vivaUI) field(f ui.C, field *ui.Field, name, label string) bool {
 		if field == &m.password {
 			right = 40
 		}
-		submitted = ui.TextField(f, field, label, "", ui.WithID(id)).Absolute().Left(0).Right(right).Top(18).Height(36).FontSize(16).Radius(0).Submitted()
+		submitted = ui.TextField(f, field, label, "", ui.WithID(id)).
+			Absolute().Left(0).Right(right).Top(18).Height(36).
+			FontSize(16).Radius(0).Background(theme.Input).Submitted()
 		// 遮住通用输入控件的上、左、右边线，保留统一的底部焦点线。
 		ui.Slot(f).Absolute().Top(18).Left(0).Right(right).Height(1).Background(theme.Input)
 		ui.Slot(f).Absolute().Top(18).Left(0).Width(1).Height(36).Background(theme.Input)
