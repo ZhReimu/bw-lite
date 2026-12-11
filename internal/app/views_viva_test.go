@@ -304,6 +304,7 @@ func TestVivaMenuBar(t *testing.T) {
 func TestVivaLockedActions(t *testing.T) {
 	m := newVivaUI(NewApp("test"))
 	m.state.LoggedIn, m.state.Locked = true, true
+	m.state.KeyCount = 4
 	driver := vivaDriver(t, m)
 	for _, hit := range driver.Snapshot().Hits {
 		if hit.ID == vivaID("refresh") || hit.ID == vivaID("logout") {
@@ -312,6 +313,9 @@ func TestVivaLockedActions(t *testing.T) {
 	}
 	if !vivaHasText(driver, "解锁密码库") {
 		t.Fatal("锁定页缺少解锁按钮")
+	}
+	if vivaHasText(driver, "4 个密钥") {
+		t.Fatal("锁定页仍然显示顶部状态栏")
 	}
 	if err := driver.Chord(gfx.ModifierControl, "r"); err != nil {
 		t.Fatal(err)
@@ -332,6 +336,48 @@ func TestVivaLockedActions(t *testing.T) {
 	vivaClick(t, driver, vivaID("menu-logout"))
 	if !vivaHasText(driver, "登出密码库？") {
 		t.Fatal("锁定时无法从文件菜单打开登出确认")
+	}
+}
+
+func TestVivaRefreshHover(t *testing.T) {
+	m := newVivaUI(NewApp("test"))
+	m.state.LoggedIn = true
+	driver := vivaDriver(t, m)
+	id := vivaID("refresh")
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID != id {
+			continue
+		}
+		r := hit.Bounds
+		if err := driver.Move(r.X+r.Width/2, r.Y+r.Height/2); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Advance(200 * time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		frame := driver.Snapshot()
+		if frame.Hovered != id || frame.Cursor != native.CursorHand {
+			t.Fatal("刷新按钮悬停时未显示手形光标")
+		}
+		theme := desktopTheme()
+		for _, shape := range frame.Primitives {
+			if shape.Bounds == r && shape.Color == theme.Accent.Mix(theme.Primary, 0.2) {
+				return
+			}
+		}
+		t.Fatal("刷新按钮悬停时未绘制高亮底色")
+	}
+	t.Fatal("未找到刷新按钮")
+}
+
+func TestVivaRefreshDialogClose(t *testing.T) {
+	m := newVivaUI(NewApp("test"))
+	m.state.LoggedIn, m.state.Offline, m.refresh = true, true, true
+	m.password.SetText("test")
+	driver := vivaDriver(t, m)
+	vivaClick(t, driver, vivaID("close-refresh"))
+	if m.refresh || m.password.Text() != "" || vivaHasText(driver, "恢复在线同步") {
+		t.Fatal("关闭在线同步对话框后未清除认证状态")
 	}
 }
 

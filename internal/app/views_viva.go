@@ -33,7 +33,9 @@ func (m *vivaUI) paint(f ui.C) {
 			})
 		} else {
 			ui.Column(f).Fill().Pad(16).Gap(12).Children(func() {
-				m.statusView(f)
+				if !m.state.Locked {
+					m.statusView(f)
+				}
 				m.banner(f)
 				ui.Scroll(f.Part("page-scroll")).Grow(1).Children(func() {
 					ui.Column(f).FillWidth().Gap(12).Children(func() {
@@ -164,18 +166,20 @@ func (m *vivaUI) statusView(f ui.C) {
 	if m.state.Offline {
 		status, color = "离线缓存", gfx.RGB(160, 104, 0)
 	}
-	if m.state.Locked {
-		status, color = "已锁定", gfx.RGB(160, 104, 0)
-	}
 	ui.Row(f).FillWidth().Pad(14).Gap(10).Radius(12).Background(theme.Muted).Items(ui.Center).Children(func() {
 		ui.Icon(f, lockIcon).Size(20, 20).Color(color)
 		ui.Text(f, status).Small().Color(color).Grow(1)
-		if !m.state.Locked {
-			if m.refreshing {
-				ui.Slot(f).Size(32, 32).
-					HitWith(vivaID("refreshing"), "正在刷新远端密钥", gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true}).
-					Draw(paintRefreshingIcon)
-			} else if iconButton(f, vivaID("refresh"), refreshIcon, "刷新远端密钥").Disabled(m.busy).Clicked() {
+		if m.refreshing {
+			ui.Slot(f).Size(32, 32).
+				HitWith(vivaID("refreshing"), "正在刷新远端密钥", gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true}).
+				Draw(paintRefreshingIcon)
+		} else {
+			const label = "刷新远端密钥"
+			id := vivaID("refresh")
+			if iconButton(f, id, refreshIcon, label).
+				HitWith(id, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+				Hover(ui.Look{}.Background(theme.Accent.Mix(theme.Primary, 0.2))).
+				Tooltip(label).Disabled(m.busy).Clicked() {
 				m.requestRefresh()
 			}
 		}
@@ -305,7 +309,10 @@ func (m *vivaUI) keysView(f ui.C) {
 }
 
 func (m *vivaUI) refreshDialog(f ui.C) {
-	dialog := ui.Dialog(f, ui.DialogSpec{Title: "恢复在线同步", Width: 360, Scope: vivaID("refresh-dialog"), DismissID: vivaID("dismiss-refresh"), NoClose: m.busy})
+	dialog := ui.Dialog(f, ui.DialogSpec{
+		Title: "恢复在线同步", Width: 360, Scope: vivaID("refresh-dialog"),
+		DismissID: vivaID("dismiss-refresh"), CloseID: vivaID("close-refresh"), NoClose: m.busy,
+	})
 	dialog.Body(func() { ui.Column(f).Gap(16).Children(func() { m.authView(f) }) })
 	if dialog.Dismissed() && !m.busy {
 		m.resetAuth()
