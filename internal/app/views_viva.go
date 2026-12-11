@@ -148,7 +148,7 @@ func (m *vivaUI) menuBar(f ui.C) {
 }
 
 func (m *vivaUI) banner(f ui.C) {
-	if m.busy {
+	if m.busy && !m.refreshing {
 		ui.Progress(f, 0).Indeterminate()
 	}
 	if m.message != "" {
@@ -171,7 +171,11 @@ func (m *vivaUI) statusView(f ui.C) {
 		ui.Icon(f, lockIcon).Size(20, 20).Color(color)
 		ui.Text(f, status).Small().Color(color).Grow(1)
 		if !m.state.Locked {
-			if iconButton(f, vivaID("refresh"), refreshIcon, "刷新远端密钥").Disabled(m.busy).Clicked() {
+			if m.refreshing {
+				ui.Slot(f).Size(32, 32).
+					HitWith(vivaID("refreshing"), "正在刷新远端密钥", gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true}).
+					Draw(paintRefreshingIcon)
+			} else if iconButton(f, vivaID("refresh"), refreshIcon, "刷新远端密钥").Disabled(m.busy).Clicked() {
 				m.requestRefresh()
 			}
 		}

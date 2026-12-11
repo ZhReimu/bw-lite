@@ -335,6 +335,32 @@ func TestVivaLockedActions(t *testing.T) {
 	}
 }
 
+func TestVivaRefreshSpinsInStatus(t *testing.T) {
+	m := newVivaUI(NewApp("test"))
+	m.state.LoggedIn = true
+	m.busy, m.refreshing = true, true
+	driver := vivaDriver(t, m)
+	frame := driver.Snapshot()
+	progress := 0
+	for _, hit := range frame.Hits {
+		if hit.Role == gfx.RoleProgressBar {
+			progress++
+			if hit.ID != vivaID("refreshing") {
+				t.Fatal("刷新时仍然显示横向进度条")
+			}
+		}
+	}
+	if progress != 1 {
+		t.Fatalf("刷新进度指示数量不正确: %d", progress)
+	}
+	if err := driver.Advance(125 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Equal(frame.Primitives, driver.Snapshot().Primitives) {
+		t.Fatal("刷新图标未随时间旋转")
+	}
+}
+
 func TestVivaCachedVault(t *testing.T) {
 	service := NewApp("test")
 	service.cacheMgr = vaultcache.NewManagerAt(filepath.Join(t.TempDir(), "cache"))

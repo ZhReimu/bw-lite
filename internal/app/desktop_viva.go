@@ -48,6 +48,7 @@ type vivaUI struct {
 	provider                       int
 	remember2FA                    bool
 	refresh                        bool
+	refreshing                     bool
 	busy                           bool
 	message                        string
 	signRequest                    map[string]string
@@ -226,7 +227,10 @@ func (m *vivaUI) run(work func() func()) {
 	m.message = ""
 	m.workers.Go(func() {
 		complete := work()
-		m.post(func() { m.busy = false; complete() })
+		m.post(func() {
+			m.busy, m.refreshing = false, false
+			complete()
+		})
 	})
 }
 
@@ -269,6 +273,7 @@ func (m *vivaUI) login(importEdge bool) {
 		req.TwoFactorToken, req.RememberTwoFactor = m.token.Text(), m.remember2FA
 	}
 	refresh := m.refresh
+	m.refreshing = refresh
 	m.run(func() func() {
 		var response LoginResponse
 		switch {
@@ -377,6 +382,7 @@ func (m *vivaUI) requestRefresh() {
 		m.refresh = true
 		return
 	}
+	m.refreshing = true
 	m.run(func() func() {
 		response := m.service.RefreshKeys(LoginRequest{})
 		state := m.service.GetState()

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
@@ -36,6 +37,16 @@ func iconButton(f ui.C, id gfx.ID, icon gfx.Icon, label string) ui.Box {
 	return vivaButton(f, id, label).Ghost().IconOnly().Size(32, 32).Pad(0).Radius(16).Children(func() {
 		ui.Icon(f, icon).Size(18, 18).Color(f.Theme().MutedForeground)
 	})
+}
+
+func paintRefreshingIcon(d *ui.DrawContext) {
+	var transform gfx.IconTransform
+	if d.Canvas.HasClock() && !d.Canvas.ReduceMotion() {
+		const period = time.Second
+		transform.Rotate = 2 * math.Pi * float32(d.Canvas.Now()%period) / float32(period)
+		d.Canvas.RequestFrame()
+	}
+	d.Canvas.DrawIconTransformed(refreshIcon, d.Rect.Inset(gfx.All(7)), d.Theme.Primary, transform)
 }
 
 // field 保留原版的填充输入框、浮动标签和底部边线，编辑仍由原生输入法处理。
