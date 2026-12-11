@@ -9,12 +9,12 @@ import (
 	"bw-lite/internal/vaultcache"
 
 	native "github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 )
 
 func vivaDriver(t *testing.T, m *vivaUI) *native.Driver {
 	t.Helper()
-	var canvas ui.Canvas
+	var canvas gfx.Canvas
 	driver, err := native.NewDriver(m.config(), &canvas)
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func vivaDriver(t *testing.T, m *vivaUI) *native.Driver {
 	return driver
 }
 
-func vivaClick(t *testing.T, driver *native.Driver, id ui.ID) {
+func vivaClick(t *testing.T, driver *native.Driver, id gfx.ID) {
 	t.Helper()
 	for _, hit := range driver.Snapshot().Hits {
 		if hit.ID == id {
@@ -163,7 +163,7 @@ func TestVivaMenuBar(t *testing.T) {
 			t.Fatalf("文件菜单缺少%s", label)
 		}
 	}
-	if err := driver.Key(ui.KeyEscape, 0); err != nil {
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
 	if m.menuOpen != -1 {
@@ -268,7 +268,10 @@ func TestVivaSignConfirmation(t *testing.T) {
 
 func TestVivaTwoFactorAndResize(t *testing.T) {
 	m := newVivaUI(NewApp("test"))
-	m.challenge = &LoginResponse{Needs2FA: true, TwoFactorProviders: []TwoFactorProvider{{ID: 1, Name: "邮箱验证码", SupportsCode: true}}}
+	m.challenge = &LoginResponse{Needs2FA: true, TwoFactorProviders: []TwoFactorProvider{
+		{ID: 1, Name: "邮箱验证码", SupportsCode: true},
+		{ID: 0, Name: "身份验证器", SupportsCode: true},
+	}}
 	driver := vivaDriver(t, m)
 	if !vivaHasText(driver, "发送邮箱验证码") {
 		t.Fatal("缺少邮箱验证码入口")
@@ -278,6 +281,17 @@ func TestVivaTwoFactorAndResize(t *testing.T) {
 	}
 	if !vivaHasText(driver, "二步验证") {
 		t.Fatal("调整窗口大小后验证表单消失")
+	}
+	m.token.SetText("123456")
+	vivaClick(t, driver, vivaID("two-factor-provider"))
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label == "身份验证器" {
+			vivaClick(t, driver, hit.ID)
+			break
+		}
+	}
+	if m.provider != 1 || m.token.Text() != "" || vivaHasText(driver, "发送邮箱验证码") {
+		t.Fatal("切换验证方式后，验证码或邮箱验证入口未更新")
 	}
 	m.password.SetText("secret")
 	m.token.SetText("123456")

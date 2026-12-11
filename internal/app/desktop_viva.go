@@ -13,7 +13,7 @@ import (
 	native "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/app/iconpng"
 	"github.com/vivaui/viva/app/singleinstance"
-	"github.com/vivaui/viva/flex"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -23,10 +23,9 @@ func (a *App) emitEvent(event string, data ...any) {
 	}
 }
 
-var vivaTree ui.Tree
+var vivaTree gfx.Tree
 var vivaPage = vivaTree.Feature("vault")
 var vivaKeys = vivaTree.Feature("keys")
-var vivaProviders = vivaTree.Feature("providers")
 var vivaKeyRows = vivaTree.Feature("key-rows")
 var vivaKeyMenus = vivaTree.Feature("key-menus")
 var vivaMenus = vivaTree.Feature("menus")
@@ -34,7 +33,7 @@ var vivaMenus = vivaTree.Feature("menus")
 //go:embed icon.png
 var vivaIconPNG []byte
 
-func vivaID(name string) ui.ID { return vivaTree.ID(vivaPage, name) }
+func vivaID(name string) gfx.ID { return vivaTree.ID(vivaPage, name) }
 
 type vivaUI struct {
 	service                        *App
@@ -44,12 +43,10 @@ type vivaUI struct {
 	updateMu                       sync.Mutex
 	updates                        []func()
 	application                    *native.Application
-	view                           flex.View
 	workers                        sync.WaitGroup
-	server, email, password, token flex.Field
+	server, email, password, token ui.Field
 	challenge                      *LoginResponse
 	provider                       int
-	providerMenu                   flex.SelectState
 	remember2FA                    bool
 	refresh                        bool
 	busy                           bool
@@ -104,7 +101,7 @@ func RunViva(version string, verbose bool) error {
 	}()
 	return native.RunApplication(func(application *native.Application) error {
 		m.application = application
-		var canvas ui.Canvas
+		var canvas gfx.Canvas
 		window, err := application.OpenWindow(m.config(), &canvas)
 		if err != nil {
 			return err
@@ -153,12 +150,14 @@ func newVivaUI(service *App) *vivaUI {
 }
 
 func (m *vivaUI) config() native.Config {
-	return native.Config{
+	page := ui.NewPage(ui.PageConfig{
+		View: m.paint, Theme: new(desktopTheme()), Background: new(gfx.RGB(255, 255, 255)),
+	})
+	return ui.Configure(page, native.Config{
 		Tree: &vivaTree, Title: "bw-lite", Icon: m.icon, Width: 420, Height: 700, MinWidth: 420, MinHeight: 600,
-		Paint: m.paint, TextInput: flex.Fields(&m.server, &m.email, &m.password, &m.token),
-		OnShortcut: func(event ui.KeyEvent) ui.EventResult {
-			if event.Modifiers&(ui.ModifierControl|ui.ModifierMeta) == 0 {
-				return ui.EventResult{}
+		OnShortcut: func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Modifiers&(gfx.ModifierControl|gfx.ModifierMeta) == 0 {
+				return gfx.EventResult{}
 			}
 			switch strings.ToLower(event.Text) {
 			case "q":
@@ -172,43 +171,37 @@ func (m *vivaUI) config() native.Config {
 					m.requestRefresh()
 				}
 			default:
-				return ui.EventResult{}
+				return gfx.EventResult{}
 			}
-			return ui.EventResult{Handled: true, Repaint: true}
+			return gfx.EventResult{Handled: true, Repaint: true}
 		},
-		OnScroll: func(event ui.ScrollEvent) ui.EventResult {
-			if m.providerMenu.Open {
-				return m.providerMenu.Wheel(event)
-			}
-			return m.view.Wheel(event)
-		},
-		OnKey: func(event ui.KeyEvent) ui.EventResult {
-			if m.menuOpen >= 0 && event.Key == ui.KeyEscape {
+		OnKey: func(event gfx.KeyEvent) gfx.EventResult {
+			if m.menuOpen >= 0 && event.Key == gfx.KeyEscape {
 				m.menuOpen = -1
-				return ui.EventResult{Handled: true, Repaint: true}
+				return gfx.EventResult{Handled: true, Repaint: true}
 			}
-			if m.keyMenu >= 0 && event.Key == ui.KeyEscape {
+			if m.keyMenu >= 0 && event.Key == gfx.KeyEscape {
 				m.keyMenu = -1
-				return ui.EventResult{Handled: true, Repaint: true}
+				return gfx.EventResult{Handled: true, Repaint: true}
 			}
-			return m.providerMenu.Key(event)
+			return gfx.EventResult{}
 		},
-		OnPointer: func(event ui.PointerEvent) ui.EventResult {
-			if event.Kind == ui.PointerDown && m.menuOpen >= 0 && event.Target.Scope() != vivaMenus {
+		OnPointer: func(event gfx.PointerEvent) gfx.EventResult {
+			if event.Kind == gfx.PointerDown && m.menuOpen >= 0 && event.Target.Scope() != vivaMenus {
 				m.menuOpen = -1
-				return ui.EventResult{Repaint: true}
+				return gfx.EventResult{Repaint: true}
 			}
-			if event.Kind == ui.PointerDown && m.keyMenu >= 0 && event.Target.Scope() != vivaKeys && event.Target.Scope() != vivaKeyMenus && event.Target.Scope() != vivaKeyRows {
+			if event.Kind == gfx.PointerDown && m.keyMenu >= 0 && event.Target.Scope() != vivaKeys && event.Target.Scope() != vivaKeyMenus && event.Target.Scope() != vivaKeyRows {
 				m.keyMenu = -1
-				return ui.EventResult{Repaint: true}
+				return gfx.EventResult{Repaint: true}
 			}
-			if event.Kind == ui.PointerDown && event.Button == ui.PointerButtonSecondary {
+			if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary {
 				if i, ok := event.Target.In(vivaKeyRows); ok {
 					m.keyMenu = i
-					return ui.EventResult{Handled: true, Repaint: true}
+					return gfx.EventResult{Handled: true, Repaint: true}
 				}
 			}
-			return ui.EventResult{}
+			return gfx.EventResult{}
 		},
 		Invalidator: &m.invalidator,
 		OnWake: func() {
@@ -227,7 +220,7 @@ func (m *vivaUI) config() native.Config {
 				allow()
 			}
 		},
-	}
+	})
 }
 
 func (m *vivaUI) post(update func()) {
@@ -337,7 +330,6 @@ func (m *vivaUI) resetAuth() {
 	m.password.Secure, m.showPassword = true, false
 	m.token.SetText("")
 	m.challenge, m.refresh = nil, false
-	m.providerMenu = flex.SelectState{}
 }
 
 func (m *vivaUI) sendEmail() {
