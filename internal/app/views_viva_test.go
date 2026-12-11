@@ -136,6 +136,41 @@ func TestVivaInputBackground(t *testing.T) {
 	t.Fatal("未找到输入框底色")
 }
 
+func TestVivaLoginTabOrder(t *testing.T) {
+	driver := vivaDriver(t, newVivaUI(NewApp("test")))
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == vivaID("server-surface") {
+			if err := driver.Click(hit.Bounds.X+12, hit.Bounds.Y+8); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	if driver.Snapshot().Focused != vivaID("server") {
+		t.Fatal("点击服务器地址输入区后，焦点未进入输入框")
+	}
+	for _, step := range []struct {
+		modifiers gfx.Modifiers
+		target    string
+	}{
+		{0, "email"},
+		{0, "password"},
+		{0, "show-password"},
+		{0, "login"},
+		{gfx.ModifierShift, "show-password"},
+		{gfx.ModifierShift, "password"},
+		{gfx.ModifierShift, "email"},
+		{gfx.ModifierShift, "server"},
+	} {
+		if err := driver.Key(gfx.KeyTab, step.modifiers); err != nil {
+			t.Fatal(err)
+		}
+		if frame := driver.Snapshot(); frame.Focused != vivaID(step.target) {
+			t.Fatalf("焦点应移到 %s，实际为 %v", step.target, frame.Focused)
+		}
+	}
+}
+
 func TestVivaPasswordVisibility(t *testing.T) {
 	m := newVivaUI(NewApp("test"))
 	driver := vivaDriver(t, m)

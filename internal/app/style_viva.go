@@ -56,7 +56,10 @@ func (m *vivaUI) field(f ui.C, field *ui.Field, name, label string) bool {
 	focusProgress := f.Canvas().Animate(id, 2, focusTarget, motion)
 	color := theme.MutedForeground.Mix(theme.Primary, focusProgress)
 	submitted := false
-	surface := ui.Stack(f).FillWidth().Height(56).Radius(4).Background(theme.Input).HitWith(vivaID(name+"-surface"), label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText})
+	surface := ui.Stack(f).FillWidth().Height(56).Radius(4).Background(theme.Input).
+		HitWith(vivaID(name+"-surface"), label, gfx.HitOptions{
+			Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText, SkipFocus: true,
+		})
 	surface.Children(func() {
 		right := float32(0)
 		if field == &m.password {
