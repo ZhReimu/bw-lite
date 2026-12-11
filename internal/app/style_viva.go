@@ -9,17 +9,22 @@ import (
 
 func desktopTheme() ui.Theme {
 	theme := ui.LightTheme()
-	theme.Background = gfx.RGB(232, 234, 237)
+	theme.Background = gfx.RGB(236, 242, 248)
 	theme.Foreground = gfx.RGB(31, 31, 31)
+	theme.Popover = gfx.RGB(249, 250, 252)
+	theme.PopoverForeground = theme.Foreground
 	theme.Muted = gfx.RGB(241, 243, 244)
 	theme.MutedForeground = gfx.RGB(68, 71, 70)
+	theme.Accent = gfx.RGB(226, 235, 245)
 	theme.Primary = gfx.RGB(26, 115, 232)
 	theme.Ring = theme.Primary
-	theme.Input = theme.Background
-	theme.Border = gfx.RGB(196, 199, 197)
+	theme.Input = gfx.RGB(232, 234, 237)
+	theme.Border = gfx.RGB(214, 221, 229)
 	theme.Success = gfx.RGB(0, 108, 76)
 	theme.Danger = gfx.RGB(179, 38, 30)
-	theme.Metrics.RadiusSurface = 16
+	theme.Metrics.ControlHeight = 28
+	theme.Metrics.RadiusControl = 4
+	theme.Metrics.RadiusSurface = 8
 	return theme
 }
 
@@ -51,7 +56,7 @@ func (m *vivaUI) field(f ui.C, field *ui.Field, name, label string) bool {
 	focusProgress := f.Canvas().Animate(id, 2, focusTarget, motion)
 	color := theme.MutedForeground.Mix(theme.Primary, focusProgress)
 	submitted := false
-	surface := ui.Stack(f).FillWidth().Height(56).Radius(4).Background(theme.Background).HitWith(vivaID(name+"-surface"), label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText})
+	surface := ui.Stack(f).FillWidth().Height(56).Radius(4).Background(theme.Input).HitWith(vivaID(name+"-surface"), label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText})
 	surface.Children(func() {
 		right := float32(0)
 		if field == &m.password {
@@ -59,9 +64,9 @@ func (m *vivaUI) field(f ui.C, field *ui.Field, name, label string) bool {
 		}
 		submitted = ui.TextField(f, field, label, "", ui.WithID(id)).Absolute().Left(0).Right(right).Top(18).Height(36).FontSize(16).Radius(0).Submitted()
 		// 遮住通用输入控件的上、左、右边线，保留统一的底部焦点线。
-		ui.Slot(f).Absolute().Top(18).Left(0).Right(right).Height(1).Background(theme.Background)
-		ui.Slot(f).Absolute().Top(18).Left(0).Width(1).Height(36).Background(theme.Background)
-		ui.Slot(f).Absolute().Top(18).Right(right).Width(1).Height(36).Background(theme.Background)
+		ui.Slot(f).Absolute().Top(18).Left(0).Right(right).Height(1).Background(theme.Input)
+		ui.Slot(f).Absolute().Top(18).Left(0).Width(1).Height(36).Background(theme.Input)
+		ui.Slot(f).Absolute().Top(18).Right(right).Width(1).Height(36).Background(theme.Input)
 		ui.Text(f, label).Absolute().Top(gfx.Lerp(17, 5, labelProgress)).Left(12).FontSize(gfx.Lerp(16, 12, labelProgress)).Color(color)
 		ui.Slot(f).Absolute().Bottom(0).Left(0).Right(0).Height(gfx.Lerp(1, 2, focusProgress)).Background(color)
 		if field == &m.password {

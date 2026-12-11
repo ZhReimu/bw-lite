@@ -2,10 +2,13 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
+
+const vivaMenubarHeight = 26
 
 func (m *vivaUI) paint(f ui.C) {
 	theme, bounds := f.Theme(), f.Bounds()
@@ -13,7 +16,7 @@ func (m *vivaUI) paint(f ui.C) {
 		m.menuBar(f)
 		if !m.state.LoggedIn {
 			ui.Scroll(f.Part("page-scroll")).Fill().Children(func() {
-				ui.Column(f).FillWidth().MinHeight(bounds.Height - 32).Pad(24).Justify(ui.Center).Items(ui.Center).Children(func() {
+				ui.Column(f).FillWidth().MinHeight(bounds.Height - vivaMenubarHeight).Pad(24).Justify(ui.Center).Items(ui.Center).Children(func() {
 					ui.Column(f).Width(360).MaxWidth(bounds.Width - 48).Gap(20).Children(func() {
 						ui.Column(f).FillWidth().Gap(8).Items(ui.Center).MarginSides(0, 0, 12, 0).Children(func() {
 							ui.Stack(f).Size(48, 48).MarginSides(0, 0, 8, 0).Children(func() {
@@ -91,19 +94,27 @@ func (m *vivaUI) menuBar(f ui.C) {
 	bar.Scope = vivaID("menubar")
 	bar.DismissID = vivaID("dismiss-menubar")
 	bar.Viewport = f.Bounds()
+	bar.Content.Y = bar.Viewport.Y + vivaMenubarHeight
+	shortcut := "Ctrl+"
+	if runtime.GOOS == "darwin" {
+		shortcut = "⌘"
+	}
 	bar.Trigger(vivaID("file-menu"), "文件")
 	if m.state.LoggedIn {
-		vaultLabel := "锁定密码库"
+		vaultLabel, vaultKey := "锁定密码库", "L"
 		if m.state.Locked {
-			vaultLabel = "解锁密码库"
+			vaultLabel, vaultKey = "解锁密码库", ""
 		}
-		for _, item := range []struct{ id, label string }{
-			{"menu-vault", vaultLabel},
-			{"menu-remember", "记住授权"},
-			{"menu-refresh", "刷新密钥列表"},
-			{"menu-logout", "登出"},
+		for _, item := range []struct{ id, label, key string }{
+			{"menu-vault", vaultLabel, vaultKey},
+			{"menu-remember", "记住授权", ""},
+			{"menu-refresh", "刷新密钥列表", "R"},
+			{"menu-logout", "登出", ""},
 		} {
-			bar.Item(vivaID(item.id), item.label)
+			bar.Item(vivaID(item.id), item.label).Inset()
+			if item.key != "" {
+				bar.Shortcut(shortcut + item.key)
+			}
 			if item.id == "menu-remember" {
 				bar.Checkbox(m.state.Remember)
 			}
@@ -113,9 +124,12 @@ func (m *vivaUI) menuBar(f ui.C) {
 		}
 		bar.Separator()
 	}
-	bar.Item(vivaID("menu-quit"), "退出")
+	bar.Item(vivaID("menu-quit"), "退出").Shortcut(shortcut + "Q")
+	if m.state.LoggedIn {
+		bar.Inset()
+	}
 	bar.Trigger(vivaID("help-menu"), "帮助").Item(vivaID("menu-about"), "关于 bw-lite")
-	bar.View(f, "应用菜单栏").FillWidth().Height(32)
+	bar.View(f, "应用菜单栏").FillWidth().Height(vivaMenubarHeight)
 
 	selected := bar.Selected
 	if selected.IsZero() {

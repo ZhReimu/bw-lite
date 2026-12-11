@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,15 @@ func TestVivaMenuBar(t *testing.T) {
 	for _, label := range []string{"锁定密码库", "记住授权", "刷新密钥列表", "登出", "退出"} {
 		if !vivaHasText(driver, label) {
 			t.Fatalf("文件菜单缺少%s", label)
+		}
+	}
+	shortcut := "Ctrl+"
+	if runtime.GOOS == "darwin" {
+		shortcut = "⌘"
+	}
+	for _, key := range []string{"L", "R", "Q"} {
+		if !vivaHasText(driver, shortcut+key) {
+			t.Fatalf("文件菜单缺少快捷键 %s%s", shortcut, key)
 		}
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
