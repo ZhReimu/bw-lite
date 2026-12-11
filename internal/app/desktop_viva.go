@@ -60,7 +60,6 @@ type vivaUI struct {
 	showPassword                   bool
 	menubar                        menubar.State
 	about                          bool
-	savedSession                   bool
 }
 
 // RunViva 启动独立的原生界面，业务调用在后台串行执行。
@@ -134,7 +133,6 @@ func RunViva(version string, verbose bool) error {
 					m.message = err.Error()
 				}
 				if saved != nil {
-					m.savedSession = true
 					m.server.SetText(saved.ServerURL)
 					m.email.SetText(saved.Email)
 				}

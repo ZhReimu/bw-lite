@@ -233,9 +233,6 @@ func (m *vivaUI) authView(f ui.C) {
 		if vivaButton(f, vivaID("import-edge"), "使用主密码从 Edge 缓存导入").Outline().FillWidth().Height(40).Radius(20).Disabled(m.busy).Clicked() {
 			m.login(true)
 		}
-		if m.savedSession && vivaButton(f, vivaID("clear-session"), "清除已保存的登录配置").Ghost().FillWidth().Disabled(m.busy).Clicked() {
-			m.logoutConfirm = true
-		}
 	}
 }
 
@@ -369,7 +366,6 @@ func (m *vivaUI) logoutDialog(f ui.C) {
 				return func() {
 					m.state = state
 					m.logoutConfirm = false
-					m.savedSession = false
 					m.server.SetText("")
 					m.email.SetText("")
 					m.resetAuth()
