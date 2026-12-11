@@ -174,6 +174,10 @@ func TestVivaMenuBar(t *testing.T) {
 	if !m.about || !vivaHasText(driver, "关于 bw-lite") {
 		t.Fatal("关于对话框未打开")
 	}
+	vivaClick(t, driver, vivaID("close-about-icon"))
+	if m.about || vivaHasText(driver, "关于 bw-lite") {
+		t.Fatal("点击右上角关闭按钮后，关于对话框仍然打开")
+	}
 }
 
 func TestVivaCachedVault(t *testing.T) {

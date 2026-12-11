@@ -71,7 +71,10 @@ func (m *vivaUI) paint(f ui.C) {
 		m.logoutDialog(f)
 	}
 	if m.about && m.signRequest == nil {
-		dialog := ui.Dialog(f, ui.DialogSpec{Title: "关于 bw-lite", Description: "bw-lite " + m.service.version + "\n轻量级 Bitwarden SSH Agent", Width: 360, Scope: vivaID("about-dialog"), DismissID: vivaID("dismiss-about")})
+		dialog := ui.Dialog(f, ui.DialogSpec{
+			Title: "关于 bw-lite", Description: "bw-lite " + m.service.version + "\n轻量级 Bitwarden SSH Agent", Width: 360,
+			Scope: vivaID("about-dialog"), DismissID: vivaID("dismiss-about"), CloseID: vivaID("close-about-icon"),
+		})
 		dialog.Footer(func() {
 			if vivaButton(f, vivaID("close-about"), "关闭").Clicked() {
 				m.about = false
