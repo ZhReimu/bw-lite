@@ -381,6 +381,24 @@ func TestVivaRefreshDialogClose(t *testing.T) {
 	}
 }
 
+func TestVivaRefreshChallengeOnlyAsksForCode(t *testing.T) {
+	m := newVivaUI(NewApp("test"))
+	m.state.LoggedIn, m.state.Offline, m.refresh = true, true, true
+	m.password.SetText("test")
+	m.setTwoFactorChallenge(LoginResponse{TwoFactorProviders: []TwoFactorProvider{
+		{Name: "身份验证器", SupportsCode: true},
+	}})
+	driver := vivaDriver(t, m)
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == vivaID("password") {
+			t.Fatal("恢复在线同步的二步验证再次要求输入主密码")
+		}
+	}
+	if !vivaHasText(driver, "验证码") {
+		t.Fatal("恢复在线同步的二步验证缺少验证码输入")
+	}
+}
+
 func TestVivaRefreshSpinsInStatus(t *testing.T) {
 	m := newVivaUI(NewApp("test"))
 	m.state.LoggedIn = true
@@ -493,8 +511,22 @@ func TestVivaCachedVault(t *testing.T) {
 	if m.state.Locked || !vivaHasText(driver, "Socket 路径") {
 		t.Fatalf("本地缓存解锁失败: %s", m.message)
 	}
+	if !m.state.Offline || m.refresh || !strings.Contains(m.message, "已解锁本地缓存，恢复在线同步失败") {
+		t.Fatal("解锁后未自动尝试联网，或联网失败后未保留本地会话")
+	}
+	vivaClick(t, driver, vivaID("refresh"))
+	vivaWait(t, m, driver)
+	if m.refresh || len(m.refreshPassword) == 0 {
+		t.Fatal("服务器仍不可用时未使用本次解锁凭据重试")
+	}
 	if m.password.Text() != "" {
 		t.Fatal("解锁后未清空密码输入")
+	}
+	vivaClick(t, driver, vivaID("file-menu"))
+	vivaClick(t, driver, vivaID("menu-vault"))
+	vivaWait(t, m, driver)
+	if !m.state.Locked || len(m.refreshPassword) != 0 {
+		t.Fatal("重新锁定后未清除重试凭据")
 	}
 }
 

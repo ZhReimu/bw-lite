@@ -94,6 +94,7 @@ type LoginResponse struct {
 	DefaultTwoFactorProvider int                 `json:"defaultTwoFactorProvider,omitempty"`
 	ImportedKeys             int                 `json:"importedKeys,omitempty"`
 	OrganizationSkipped      int                 `json:"organizationSkipped,omitempty"`
+	retryable                bool
 }
 
 // TwoFactorProvider 二步验证方式信息
@@ -352,6 +353,7 @@ func (a *App) RefreshKeys(req LoginRequest) LoginResponse {
 		return LoginResponse{Success: false, Error: "尚未登录"}
 	}
 
+	previous := a.vault
 	if a.offline || !a.vault.IsLoggedIn() || strings.TrimSpace(req.Password) != "" {
 		if strings.TrimSpace(req.Password) == "" {
 			return LoginResponse{Success: false, Error: "需要输入主密码以恢复在线同步"}
@@ -379,16 +381,18 @@ func (a *App) RefreshKeys(req LoginRequest) LoginResponse {
 			if challenge, ok := errors.AsType[*vault.TwoFactorChallengeError](err); ok {
 				return twoFactorLoginResponse(challenge)
 			}
-			return LoginResponse{Success: false, Error: extractErrorMessage(err)}
+			return LoginResponse{Success: false, Error: extractErrorMessage(err), retryable: vault.IsOfflineEligible(err)}
 		}
 		a.vault = client
 	}
 
 	if err := a.syncRemoteKeys(); err != nil {
-		if vault.IsOfflineEligible(err) {
+		a.vault = previous
+		retryable := vault.IsOfflineEligible(err)
+		if retryable {
 			a.offline = true
 		}
-		return LoginResponse{Success: false, Error: extractErrorMessage(err)}
+		return LoginResponse{Success: false, Error: extractErrorMessage(err), retryable: retryable}
 	}
 	if err := a.completeLogin(); err != nil {
 		return LoginResponse{Success: true, Error: "刷新成功，但保存登录配置失败: " + err.Error()}

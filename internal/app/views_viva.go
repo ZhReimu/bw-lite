@@ -192,7 +192,7 @@ func (m *vivaUI) statusView(f ui.C) {
 
 func (m *vivaUI) authView(f ui.C) {
 	submitted := false
-	if m.challenge == nil || m.refresh {
+	if m.challenge == nil {
 		if !m.refresh {
 			m.field(f, &m.server, "server", "服务器地址")
 			m.field(f, &m.email, "email", "邮箱")

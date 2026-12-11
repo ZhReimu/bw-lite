@@ -49,6 +49,7 @@ type vivaUI struct {
 	remember2FA                    bool
 	refresh                        bool
 	refreshing                     bool
+	refreshPassword                []byte
 	busy                           bool
 	message                        string
 	signRequest                    map[string]string
@@ -294,15 +295,7 @@ func (m *vivaUI) login(importEdge bool) {
 		return func() {
 			m.state, m.message = state, response.Error
 			if response.Needs2FA {
-				m.challenge = &response
-				m.provider = 0
-				for i, provider := range response.TwoFactorProviders {
-					if provider.ID == response.DefaultTwoFactorProvider {
-						m.provider = i
-						break
-					}
-				}
-				m.token.SetText("")
+				m.setTwoFactorChallenge(response)
 			} else if response.Success {
 				m.resetAuth()
 				if importEdge && m.message == "" {
@@ -316,7 +309,21 @@ func (m *vivaUI) login(importEdge bool) {
 	})
 }
 
+func (m *vivaUI) setTwoFactorChallenge(response LoginResponse) {
+	m.challenge = &response
+	m.provider = 0
+	for i, provider := range response.TwoFactorProviders {
+		if provider.ID == response.DefaultTwoFactorProvider {
+			m.provider = i
+			break
+		}
+	}
+	m.token.SetText("")
+}
+
 func (m *vivaUI) resetAuth() {
+	clear(m.refreshPassword)
+	m.refreshPassword = nil
 	m.password.SetText("")
 	m.password.Secure, m.showPassword = true, false
 	m.token.SetText("")
@@ -349,12 +356,29 @@ func (m *vivaUI) lock() {
 
 func (m *vivaUI) unlock() {
 	req := UnlockVaultRequest{Password: m.password.Text()}
+	m.resetAuth()
 	m.run(func() func() {
 		state := m.service.UnlockVault(req)
 		if !state.Locked && state.KeyCount > 0 && state.SocketPath == "" {
 			state = m.service.StartAgent()
 		}
-		return func() { m.state = state; m.password.SetText("") }
+		if state.Locked || !state.LoggedIn || !state.Offline {
+			return func() { m.state = state }
+		}
+
+		unlocked := state
+		m.post(func() { m.state = unlocked; m.refreshing = true })
+		response := m.service.RefreshKeys(LoginRequest{Password: req.Password})
+		state = m.service.GetState()
+		if response.Success && unlocked.KeyCount == 0 && state.KeyCount > 0 && state.SocketPath == "" {
+			state = m.service.StartAgent()
+		}
+		return func() {
+			m.state = state
+			if !m.applyRefreshResponse(response, req.Password) || response.retryable {
+				m.message = "已解锁本地缓存，恢复在线同步失败: " + response.Error
+			}
+		}
 	})
 }
 
@@ -375,23 +399,42 @@ func (m *vivaUI) requestRefresh() {
 	if m.busy || !m.state.LoggedIn || m.state.Locked {
 		return
 	}
-	if m.state.Offline {
+	password := string(m.refreshPassword)
+	if m.state.Offline && password == "" {
 		m.resetAuth()
 		m.refresh = true
 		return
 	}
 	m.refreshing = true
 	m.run(func() func() {
-		response := m.service.RefreshKeys(LoginRequest{})
+		response := m.service.RefreshKeys(LoginRequest{Password: password})
 		state := m.service.GetState()
 		return func() {
-			m.state, m.message = state, response.Error
-			if !response.Success {
-				m.resetAuth()
+			m.state = state
+			if !m.applyRefreshResponse(response, password) {
 				m.refresh = true
 			}
 		}
 	})
+}
+
+func (m *vivaUI) applyRefreshResponse(response LoginResponse, password string) bool {
+	m.resetAuth()
+	m.message = response.Error
+	switch {
+	case response.Success:
+		return true
+	case response.Needs2FA:
+		m.password.SetText(password)
+		m.refresh = true
+		m.setTwoFactorChallenge(response)
+		return true
+	case response.retryable && password != "":
+		m.refreshPassword = []byte(password)
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *vivaUI) copy(value string) {
