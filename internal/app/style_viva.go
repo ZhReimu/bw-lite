@@ -64,11 +64,8 @@ func (m *vivaUI) field(f ui.C, field *ui.Field, name, label string) bool {
 		}
 		submitted = ui.TextField(f, field, label, "", ui.WithID(id)).
 			Absolute().Left(0).Right(right).Top(18).Height(36).
-			FontSize(16).Radius(0).Background(theme.Input).Submitted()
-		// 遮住通用输入控件的上、左、右边线，保留统一的底部焦点线。
-		ui.Slot(f).Absolute().Top(18).Left(0).Right(right).Height(1).Background(theme.Input)
-		ui.Slot(f).Absolute().Top(18).Left(0).Width(1).Height(36).Background(theme.Input)
-		ui.Slot(f).Absolute().Top(18).Right(right).Width(1).Height(36).Background(theme.Input)
+			FontSize(16).Radius(0).Background(theme.Input).
+			Border(0, gfx.Color{}).Shadow(gfx.ShadowNone).Submitted()
 		ui.Text(f, label).Absolute().Top(gfx.Lerp(17, 5, labelProgress)).Left(12).FontSize(gfx.Lerp(16, 12, labelProgress)).Color(color)
 		ui.Slot(f).Absolute().Bottom(0).Left(0).Right(0).Height(gfx.Lerp(1, 2, focusProgress)).Background(color)
 		if field == &m.password {

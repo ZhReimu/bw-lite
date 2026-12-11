@@ -149,6 +149,31 @@ func TestVivaPasswordVisibility(t *testing.T) {
 	if driver.Transitioning() {
 		t.Fatal("输入框动画未按时结束")
 	}
+	frame := driver.Snapshot()
+	surface := gfx.Rect{}
+	for _, hit := range frame.Hits {
+		if hit.ID == vivaID("password-surface") {
+			surface = hit.Bounds
+			break
+		}
+	}
+	focusLines := 0
+	for _, shape := range frame.Primitives {
+		if shape.Kind != native.RectanglePrimitive || shape.Color != desktopTheme().Primary {
+			continue
+		}
+		r := shape.Bounds
+		if r.Y < surface.Y || r.Y >= surface.Y+surface.Height || r.Width <= 2 {
+			continue
+		}
+		focusLines++
+		if r.X != surface.X || r.Width != surface.Width {
+			t.Errorf("密码框出现额外的短焦点线: %+v", r)
+		}
+	}
+	if focusLines != 1 {
+		t.Fatalf("密码框应只有一条全宽焦点线，实际有 %d 条", focusLines)
+	}
 	if err := driver.Type("测试密码"); err != nil {
 		t.Fatal(err)
 	}
