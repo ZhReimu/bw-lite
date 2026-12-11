@@ -213,9 +213,39 @@ func TestVivaCachedVault(t *testing.T) {
 	}
 	key := m.state.Keys[0]
 	vivaClick(t, driver, vivaKeyMenus.At(0))
-	vivaClick(t, driver, vivaKeys.At(0))
+	if err := driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
 	if driver.Clipboard() != key.PublicKey {
 		t.Fatal("公钥复制不正确")
+	}
+	vivaClick(t, driver, vivaKeyRows.At(0))
+	if !vivaHasText(driver, "复制指纹") {
+		t.Fatal("点击密钥条目未打开操作菜单")
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if vivaHasText(driver, "复制指纹") {
+		t.Fatal("Escape 未关闭密钥操作菜单")
+	}
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == vivaKeyRows.At(0) {
+			r := hit.Bounds
+			if err := driver.ClickButton(r.X+r.Width/2, r.Y+r.Height/2, gfx.PointerButtonSecondary); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	if !vivaHasText(driver, "复制指纹") {
+		t.Fatal("右键点击密钥条目未打开操作菜单")
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
 	}
 	vivaClick(t, driver, vivaID("lock"))
 	vivaWait(t, m, driver)

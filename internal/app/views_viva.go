@@ -47,11 +47,11 @@ func (m *vivaUI) paint(f ui.C) {
 							m.lock()
 						}
 						remember := m.state.Remember
-						if ui.Checkbox(f, &m.state.Remember, "").Label("记住授权").Disabled(m.busy).Clicked() {
+						if ui.Checkbox(f, &m.state.Remember, "记住授权").Small().Disabled(m.busy).Clicked() {
 							m.state.Remember = remember
 							m.setRemember()
 						}
-						ui.Text(f, "记住授权").Small().Muted().Grow(1)
+						ui.Slot(f).Grow(1)
 						if vivaButton(f, vivaID("logout"), "登出").Ghost().Small().Disabled(m.busy).Clicked() {
 							m.logoutConfirm = true
 						}
@@ -215,10 +215,7 @@ func (m *vivaUI) authView(f ui.C) {
 				ui.Wrap(f, "该方式需要外部交互，请选择支持验证码的验证方式。")
 			}
 		}
-		ui.Row(f).Gap(8).Items(ui.Center).Children(func() {
-			ui.Checkbox(f, &m.remember2FA, "").Label("记住此设备")
-			ui.Text(f, "记住此设备").Small()
-		})
+		ui.Checkbox(f, &m.remember2FA, "记住此设备").Small()
 	}
 	label := "登录"
 	if m.refresh {
@@ -280,13 +277,14 @@ func (m *vivaUI) keysView(f ui.C) {
 	if len(m.state.Keys) == 0 {
 		ui.Text(f, "没有加载到 SSH Key").Muted().MarginY(24)
 	}
+	var menuAnchor ui.Box
 	for i, key := range m.state.Keys {
 		var trigger ui.Box
 		ui.Row(f).FillWidth().Pad(10).Gap(12).Radius(8).Border(1, theme.Border).Background(theme.Muted).Items(ui.Center).Children(func() {
 			ui.Stack(f).Size(40, 40).Radius(6).Background(gfx.RGB(248, 249, 250)).Border(1, theme.Border).Children(func() {
 				ui.Icon(f, keyIcon).Size(20, 20).Self(ui.Center).Color(theme.Primary)
 			})
-			ui.Column(f).Grow(1).Gap(3).Hit(vivaKeyRows.At(i), key.Name).Children(func() {
+			ui.Column(f).Grow(1).Gap(3).Hit(vivaKeyRows.At(i), key.Name).Disabled(m.busy).Children(func() {
 				name := key.Name
 				if key.Favorite {
 					name += " ★"
@@ -295,24 +293,24 @@ func (m *vivaUI) keysView(f ui.C) {
 				ui.Text(f, key.Fingerprint).Small().Muted().Ellipsis()
 			})
 			trigger = iconButton(f, vivaKeyMenus.At(i), moreIcon, "更多操作").Disabled(m.busy)
-			if trigger.Clicked() || f.Canvas().Clicked(vivaKeyRows.At(i)) {
-				if m.keyMenu == i {
-					m.keyMenu = -1
-				} else {
-					m.keyMenu = i
+			if !m.busy && (trigger.Clicked() || f.Canvas().Clicked(vivaKeyRows.At(i))) {
+				m.keyMenuOpen = m.keyMenu != i || !m.keyMenuOpen
+				m.keyMenu = i
+			}
+		})
+		if m.keyMenuOpen && m.keyMenu == i {
+			menuAnchor = trigger
+		}
+	}
+	if m.keyMenuOpen && m.keyMenu < len(m.state.Keys) {
+		key := m.state.Keys[m.keyMenu]
+		ui.Menu(f, menuAnchor, &m.keyMenuOpen, func(menu *ui.MenuItems) {
+			for _, action := range []struct{ label, value string }{{"复制公钥", key.PublicKey}, {"复制指纹", key.Fingerprint}, {"复制私钥", key.PrivateKey}} {
+				if menu.Item(action.label).Clicked() {
+					m.copy(action.value)
 				}
 			}
 		})
-		if m.keyMenu == i {
-			ui.Overlay(f, ui.OverlaySpec{Band: ui.LayerPaneChrome}).BelowBox(trigger, 4, ui.End).Size(176, 8+3*theme.Metrics.ControlHeight).Pad(4).Radius(8).Background(gfx.RGB(255, 255, 255)).Border(1, theme.Border).Shadow(gfx.ShadowMD).Children(func() {
-				for j, action := range []struct{ label, value string }{{"复制公钥", key.PublicKey}, {"复制指纹", key.Fingerprint}, {"复制私钥", key.PrivateKey}} {
-					if vivaButton(f, vivaKeys.At(i*3+j), action.label).Ghost().FillWidth().Clicked() {
-						m.copy(action.value)
-						m.keyMenu = -1
-					}
-				}
-			})
-		}
 	}
 }
 

@@ -26,7 +26,6 @@ func (a *App) emitEvent(event string, data ...any) {
 
 var vivaTree gfx.Tree
 var vivaPage = vivaTree.Feature("vault")
-var vivaKeys = vivaTree.Feature("keys")
 var vivaKeyRows = vivaTree.Feature("key-rows")
 var vivaKeyMenus = vivaTree.Feature("key-menus")
 
@@ -56,6 +55,7 @@ type vivaUI struct {
 	tray                           *native.StatusItem
 	icon                           native.WindowIcon
 	keyMenu                        int
+	keyMenuOpen                    bool
 	showPassword                   bool
 	menubar                        menubar.State
 	about                          bool
@@ -144,7 +144,7 @@ func RunViva(version string, verbose bool) error {
 }
 
 func newVivaUI(service *App) *vivaUI {
-	m := &vivaUI{service: service, state: service.GetState(), keyMenu: -1, remember2FA: true}
+	m := &vivaUI{service: service, state: service.GetState(), remember2FA: true}
 	m.password.Secure = true
 	return m
 }
@@ -175,21 +175,10 @@ func (m *vivaUI) config() native.Config {
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
-		OnKey: func(event gfx.KeyEvent) gfx.EventResult {
-			if m.keyMenu >= 0 && event.Key == gfx.KeyEscape {
-				m.keyMenu = -1
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			return gfx.EventResult{}
-		},
 		OnPointer: func(event gfx.PointerEvent) gfx.EventResult {
-			if event.Kind == gfx.PointerDown && m.keyMenu >= 0 && event.Target.Scope() != vivaKeys && event.Target.Scope() != vivaKeyMenus && event.Target.Scope() != vivaKeyRows {
-				m.keyMenu = -1
-				return gfx.EventResult{Repaint: true}
-			}
-			if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary {
+			if !m.busy && event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary {
 				if i, ok := event.Target.In(vivaKeyRows); ok {
-					m.keyMenu = i
+					m.keyMenu, m.keyMenuOpen = i, true
 					return gfx.EventResult{Handled: true, Repaint: true}
 				}
 			}
@@ -227,6 +216,7 @@ func (m *vivaUI) run(work func() func()) {
 		return
 	}
 	m.busy = true
+	m.keyMenuOpen = false
 	m.message = ""
 	m.workers.Go(func() {
 		complete := work()
@@ -344,7 +334,7 @@ func (m *vivaUI) sendEmail() {
 func (m *vivaUI) lock() {
 	m.run(func() func() {
 		state := m.service.LockVault()
-		return func() { m.state = state; m.keyMenu = -1; m.resetAuth() }
+		return func() { m.state = state; m.resetAuth() }
 	})
 }
 

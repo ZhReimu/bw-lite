@@ -28,17 +28,8 @@ func vivaButton(f ui.C, id gfx.ID, label string) ui.Box {
 }
 
 func iconButton(f ui.C, id gfx.ID, icon gfx.Icon, label string) ui.Box {
-	theme := f.Theme()
-	active := float32(0)
-	if f.Canvas().Hovered() == id || f.Canvas().Focused() == id {
-		active = 0.6
-	}
-	if f.Canvas().Pressed() == id {
-		active = 1
-	}
-	active = f.Canvas().Animate(id, 0, active, theme.Transition)
-	return ui.Stack(f).Size(32, 32).Radius(16).Background((gfx.Color{}).Mix(theme.Border, active*0.35)).HitWith(id, label, gfx.HitOptions{Role: gfx.RoleButton}).Children(func() {
-		ui.Icon(f, icon).Size(18, 18).Self(ui.Center).Color(theme.MutedForeground)
+	return vivaButton(f, id, label).Ghost().IconOnly().Size(32, 32).Pad(0).Radius(16).Children(func() {
+		ui.Icon(f, icon).Size(18, 18).Color(f.Theme().MutedForeground)
 	})
 }
 
