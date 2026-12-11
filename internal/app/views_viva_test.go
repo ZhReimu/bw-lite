@@ -157,7 +157,7 @@ func TestVivaMenuBar(t *testing.T) {
 	m := newVivaUI(NewApp("test"))
 	m.state.LoggedIn = true
 	driver := vivaDriver(t, m)
-	vivaClick(t, driver, vivaMenus.At(0))
+	vivaClick(t, driver, vivaID("file-menu"))
 	for _, label := range []string{"锁定密码库", "记住授权", "刷新密钥列表", "登出", "退出"} {
 		if !vivaHasText(driver, label) {
 			t.Fatalf("文件菜单缺少%s", label)
@@ -166,11 +166,18 @@ func TestVivaMenuBar(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if m.menuOpen != -1 {
-		t.Fatal("Escape未关闭菜单")
+	if vivaHasText(driver, "刷新密钥列表") {
+		t.Fatal("Escape 未关闭菜单")
 	}
-	vivaClick(t, driver, vivaMenus.At(1))
-	vivaClick(t, driver, vivaMenus.At(30))
+	vivaClick(t, driver, vivaID("file-menu"))
+	if err := driver.Click(400, 400); err != nil {
+		t.Fatal(err)
+	}
+	if vivaHasText(driver, "刷新密钥列表") {
+		t.Fatal("点击外部未关闭菜单")
+	}
+	vivaClick(t, driver, vivaID("help-menu"))
+	vivaClick(t, driver, vivaID("menu-about"))
 	if !m.about || !vivaHasText(driver, "关于 bw-lite") {
 		t.Fatal("关于对话框未打开")
 	}

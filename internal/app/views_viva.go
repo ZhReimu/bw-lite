@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 
-	native "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -87,52 +86,69 @@ func (m *vivaUI) paint(f ui.C) {
 }
 
 func (m *vivaUI) menuBar(f ui.C) {
-	ui.Row(f).FillWidth().Height(32).PadX(4).Gap(4).Background(f.Theme().Muted).Children(func() {
-		for index, title := range []string{"文件", "帮助"} {
-			trigger := vivaButton(f, vivaMenus.At(index), title).Ghost().Small()
-			if trigger.Clicked() {
-				if m.menuOpen == index {
-					m.menuOpen = -1
-				} else {
-					m.menuOpen = index
-				}
-			}
-			if m.menuOpen != index {
-				continue
-			}
-			items := []native.MenuItem{{Title: "关于 bw-lite", OnSelect: func() { m.about = true }}}
-			if index == 0 {
-				items = append(m.fileMenu(), native.MenuItem{Title: "退出", OnSelect: m.application.Quit})
-			}
-			height := 8 + 28*len(items)
-			if index == 0 && len(items) > 1 {
-				height += 9
-			}
-			ui.Overlay(f, ui.OverlaySpec{Band: ui.LayerPaneChrome}).BelowBox(trigger, 2, ui.Start).Size(164, float32(height)).Pad(4).Radius(6).Background(gfx.RGB(255, 255, 255)).Border(1, f.Theme().Border).Shadow(gfx.ShadowMD).Children(func() {
-				for i, item := range items {
-					if i > 0 && item.Title == "退出" {
-						ui.Slot(f).FillWidth().Height(1).MarginY(4).Background(f.Theme().Border)
-					}
-					row := ui.Row(f).FillWidth().Height(28).PadX(6).Gap(6).Items(ui.Center).Radius(3).HitWith(vivaMenus.At(10+index*20+i), item.Title, gfx.HitOptions{Role: gfx.RoleMenuItem}).Hover(ui.Look{}.Background(f.Theme().Muted)).Disabled(item.Disabled)
-					row.Children(func() {
-						check := ""
-						if item.Checked {
-							check = "✓"
-						}
-						ui.Text(f, check).Width(12).FontSize(13)
-						label := ui.Text(f, item.Title).FontSize(13)
-						if item.Disabled {
-							label.Muted()
-						}
-					})
-					if row.Clicked() {
-						m.menuOpen = -1
-						item.OnSelect()
-					}
-				}
-			})
+	bar := &m.menubar
+	bar.Reset()
+	bar.Scope = vivaID("menubar")
+	bar.DismissID = vivaID("dismiss-menubar")
+	bar.Viewport = f.Bounds()
+	bar.Trigger(vivaID("file-menu"), "文件")
+	if m.state.LoggedIn {
+		vaultLabel := "锁定密码库"
+		if m.state.Locked {
+			vaultLabel = "解锁密码库"
 		}
-	})
+		for _, item := range []struct{ id, label string }{
+			{"menu-vault", vaultLabel},
+			{"menu-remember", "记住授权"},
+			{"menu-refresh", "刷新密钥列表"},
+			{"menu-logout", "登出"},
+		} {
+			bar.Item(vivaID(item.id), item.label)
+			if item.id == "menu-remember" {
+				bar.Checkbox(m.state.Remember)
+			}
+			if m.busy {
+				bar.Disabled()
+			}
+		}
+		bar.Separator()
+	}
+	bar.Item(vivaID("menu-quit"), "退出")
+	bar.Trigger(vivaID("help-menu"), "帮助").Item(vivaID("menu-about"), "关于 bw-lite")
+	bar.View(f, "应用菜单栏").FillWidth().Height(32)
+
+	selected := bar.Selected
+	if selected.IsZero() {
+		return
+	}
+	bar.Selected, bar.Open = gfx.ID{}, gfx.ID{}
+	if selected == vivaID("menu-quit") {
+		m.application.Quit()
+		return
+	}
+	if selected == vivaID("menu-about") {
+		m.about = true
+		return
+	}
+	if m.busy || !m.state.LoggedIn {
+		return
+	}
+	switch selected {
+	case vivaID("menu-vault"):
+		if m.state.Locked {
+			m.window.Show()
+		} else {
+			m.lock()
+		}
+	case vivaID("menu-remember"):
+		m.setRemember()
+	case vivaID("menu-refresh"):
+		m.requestRefresh()
+		m.window.Show()
+	case vivaID("menu-logout"):
+		m.logoutConfirm = true
+		m.window.Show()
+	}
 }
 
 func (m *vivaUI) banner(f ui.C) {

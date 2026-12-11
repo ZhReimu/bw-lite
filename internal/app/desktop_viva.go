@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/app/singleinstance"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/menubar"
 )
 
 func (a *App) emitEvent(event string, data ...any) {
@@ -28,7 +29,6 @@ var vivaPage = vivaTree.Feature("vault")
 var vivaKeys = vivaTree.Feature("keys")
 var vivaKeyRows = vivaTree.Feature("key-rows")
 var vivaKeyMenus = vivaTree.Feature("key-menus")
-var vivaMenus = vivaTree.Feature("menus")
 
 //go:embed icon.png
 var vivaIconPNG []byte
@@ -57,7 +57,7 @@ type vivaUI struct {
 	icon                           native.WindowIcon
 	keyMenu                        int
 	showPassword                   bool
-	menuOpen                       int
+	menubar                        menubar.State
 	about                          bool
 	savedSession                   bool
 }
@@ -144,7 +144,7 @@ func RunViva(version string, verbose bool) error {
 }
 
 func newVivaUI(service *App) *vivaUI {
-	m := &vivaUI{service: service, state: service.GetState(), keyMenu: -1, menuOpen: -1, remember2FA: true}
+	m := &vivaUI{service: service, state: service.GetState(), keyMenu: -1, remember2FA: true}
 	m.password.Secure = true
 	return m
 }
@@ -176,10 +176,6 @@ func (m *vivaUI) config() native.Config {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 		OnKey: func(event gfx.KeyEvent) gfx.EventResult {
-			if m.menuOpen >= 0 && event.Key == gfx.KeyEscape {
-				m.menuOpen = -1
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
 			if m.keyMenu >= 0 && event.Key == gfx.KeyEscape {
 				m.keyMenu = -1
 				return gfx.EventResult{Handled: true, Repaint: true}
@@ -187,10 +183,6 @@ func (m *vivaUI) config() native.Config {
 			return gfx.EventResult{}
 		},
 		OnPointer: func(event gfx.PointerEvent) gfx.EventResult {
-			if event.Kind == gfx.PointerDown && m.menuOpen >= 0 && event.Target.Scope() != vivaMenus {
-				m.menuOpen = -1
-				return gfx.EventResult{Repaint: true}
-			}
 			if event.Kind == gfx.PointerDown && m.keyMenu >= 0 && event.Target.Scope() != vivaKeys && event.Target.Scope() != vivaKeyMenus && event.Target.Scope() != vivaKeyRows {
 				m.keyMenu = -1
 				return gfx.EventResult{Repaint: true}
@@ -424,21 +416,4 @@ func (m *vivaUI) trayMenu() []native.MenuItem {
 		items = append(items, item, native.MenuItem{Separator: true})
 	}
 	return append(items, native.MenuItem{Title: "退出", OnSelect: m.application.Quit})
-}
-
-func (m *vivaUI) fileMenu() []native.MenuItem {
-	var items []native.MenuItem
-	if m.state.LoggedIn {
-		if m.state.Locked {
-			items = append(items, native.MenuItem{Title: "解锁密码库", Disabled: m.busy, OnSelect: m.window.Show})
-		} else {
-			items = append(items, native.MenuItem{Title: "锁定密码库", Disabled: m.busy, OnSelect: m.lock})
-		}
-		items = append(items, native.MenuItem{Title: "记住授权", Checked: m.state.Remember, Disabled: m.busy, OnSelect: m.setRemember})
-		items = append(items,
-			native.MenuItem{Title: "刷新密钥列表", Disabled: m.busy, OnSelect: func() { m.requestRefresh(); m.window.Show() }},
-			native.MenuItem{Title: "登出", Disabled: m.busy, OnSelect: func() { m.logoutConfirm = true; m.window.Show() }},
-		)
-	}
-	return items
 }
